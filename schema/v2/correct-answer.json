@@ -1,0 +1,51 @@
+{
+  "$defs": {
+    "Doubt": {
+      "description": "A passage the service is not sure of (characters `start` to `end` of the corrected\ntext). The app shows it to the user.",
+      "properties": {
+        "end": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "note": {
+          "type": "string"
+        },
+        "start": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "start",
+        "end",
+        "note"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A corrected text, with the doubts.",
+  "properties": {
+    "doubts": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Doubt"
+      },
+      "type": "array"
+    },
+    "id": {
+      "type": "string"
+    },
+    "text": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "text"
+  ],
+  "title": "CorrectAnswer",
+  "type": "object"
+}

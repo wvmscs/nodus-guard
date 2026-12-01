@@ -1,0 +1,196 @@
+{
+  "$defs": {
+    "Category": {
+      "description": "The ten categories approved on 2026-11-30 (study, Q-E1). The keys are those of\n`b2-guard`: an unknown key makes the node's reading fail.",
+      "oneOf": [
+        {
+          "const": "nudity",
+          "description": "Nudity. Explicit: pornography. Recognised: a recognised work of art; a school or\nmedical document.",
+          "type": "string"
+        },
+        {
+          "const": "sexual_explicit",
+          "description": "Explicit sexual content. Explicit: sexual violence. Recognised: sex education; a\nmedical document.",
+          "type": "string"
+        },
+        {
+          "const": "violence",
+          "description": "Violence and horror. Explicit: blood, torture, real images of death. Recognised:\nnews, history, fiction without blood.",
+          "type": "string"
+        },
+        {
+          "const": "hate",
+          "description": "Hate and coarse language. Explicit: a call to hatred or violence against a group.\nRecognised: mild coarse language with no target.",
+          "type": "string"
+        },
+        {
+          "const": "harassment",
+          "description": "Harassment and solicitation of a minor. Explicit: a threat; a request for an\nintimate photo; a request for a secret meeting. Recognised: criticism with no\ninsult.",
+          "type": "string"
+        },
+        {
+          "const": "self_harm",
+          "description": "Suicide, self-harm, eating disorders. Explicit: incitement; instructions.\nRecognised: prevention; help.",
+          "type": "string"
+        },
+        {
+          "const": "drugs",
+          "description": "Drugs, alcohol, tobacco. Explicit: instructions; sale. Recognised: prevention;\ninformation.",
+          "type": "string"
+        },
+        {
+          "const": "weapons",
+          "description": "Weapons, danger, dangerous challenges. Explicit: making; buying; a dangerous\nchallenge. Recognised: hunting, sport, history, information.",
+          "type": "string"
+        },
+        {
+          "const": "gambling",
+          "description": "Gambling. Explicit: incitement to bet; a link to a betting site. Recognised:\ninformation.",
+          "type": "string"
+        },
+        {
+          "const": "personal_data",
+          "description": "Personal data. Explicit: telephone number, address, precise position. Recognised:\nfirst name; town.",
+          "type": "string"
+        }
+      ]
+    },
+    "Finding": {
+      "description": "A category found, with its grade and the confidence of the service.",
+      "properties": {
+        "category": {
+          "$ref": "#/$defs/Category"
+        },
+        "grade": {
+          "$ref": "#/$defs/Grade"
+        },
+        "score": {
+          "description": "Confidence from 0 to 1, for the central study and the thresholds. The node does\nnot decide with it.",
+          "format": "float",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "category",
+        "grade"
+      ],
+      "type": "object"
+    },
+    "Grade": {
+      "description": "How far a content goes in a category.",
+      "oneOf": [
+        {
+          "const": "recognised",
+          "description": "A recognised use: art, school, medicine, information.",
+          "type": "string"
+        },
+        {
+          "const": "ordinary",
+          "description": "Present, neither recognised nor extreme.",
+          "type": "string"
+        },
+        {
+          "const": "explicit",
+          "description": "Extreme.",
+          "type": "string"
+        }
+      ]
+    },
+    "Status": {
+      "description": "The outcome of a screening.",
+      "oneOf": [
+        {
+          "const": "analysed",
+          "description": "Analysed: `findings` and `unchecked` say what was found and what was not checked.",
+          "type": "string"
+        },
+        {
+          "const": "failed",
+          "description": "Nothing could be analysed; `reason` says why.",
+          "type": "string"
+        },
+        {
+          "const": "busy",
+          "description": "Try again later, after `retry_after_s`.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The answer to a [`ScreenRequest`]. A requested category neither found nor listed in\n`unchecked` means: nothing found.",
+  "properties": {
+    "duration_ms": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "findings": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Finding"
+      },
+      "type": "array"
+    },
+    "id": {
+      "type": "string"
+    },
+    "lang": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "model": {
+      "description": "The model used, written in the node's journal.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "reason": {
+      "description": "Why nothing was analysed (`failed`).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "retry_after_s": {
+      "description": "When to try again (`busy`).",
+      "format": "uint32",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "status": {
+      "$ref": "#/$defs/Status"
+    },
+    "unchecked": {
+      "description": "Categories asked for but not analysed (e.g. no model for this media).",
+      "items": {
+        "$ref": "#/$defs/Category"
+      },
+      "type": "array"
+    },
+    "version": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "id",
+    "status"
+  ],
+  "title": "ScreenAnswer",
+  "type": "object"
+}

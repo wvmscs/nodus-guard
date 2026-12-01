@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The language of a text.",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "lang": {
+      "type": "string"
+    },
+    "score": {
+      "format": "float",
+      "type": "number"
+    }
+  },
+  "required": [
+    "id",
+    "lang",
+    "score"
+  ],
+  "title": "LanguageAnswer",
+  "type": "object"
+}
