@@ -10,9 +10,10 @@ protection of minors. A B2 node sends a content (text, image, sound, video); nod
 states what it finds, by category and grade. The node alone decides, with the grid of the
 user's profile. French version: [`README.fr.md`](README.fr.md).
 
-**State: milestone 1 (in progress).** Only personal data in a text is checked, without a
-model. For any other category, `nodus-guard screen` fails on purpose, so a node keeps the
-content hidden.
+**State: milestone 1 (in progress).** The text of a message is checked for the ten
+categories by a text model on your machine (Ollama, llama-server…); personal data also by
+rules, without a model. Files are not checked yet: `nodus-guard screen` fails on purpose,
+so a node keeps them hidden. To try it: [`docs/TRY.md`](docs/TRY.md).
 
 ## What it will do
 
