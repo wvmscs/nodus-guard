@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: 2026 William VITAL, FR (wvmscs)
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Text sample of the chosen bitchat geohashes on hiha. The geohashes are in
+# %h/nodus-guard-data/geohashes (one option per geohash: --geohash u09tv ...).
+# Install: docs/CAPTURE.md.
+[Unit]
+Description=nodus-guard: text sample of bitchat location channels
+After=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=%h/nodus-guard-data/geohashes
+ExecStart=%h/.cargo/bin/nodus-guard-capture capture --dir %h/nodus-guard-data/bitchat $GEOHASHES
+Restart=always
+RestartSec=60
+
+[Install]
+WantedBy=default.target

@@ -47,6 +47,7 @@ cargo run -p nodus-guard -- schema schema/
 | [`crates/guard-wire`](crates/guard-wire) | Messages B2 ↔ nodus-guard, versions 1 and 2 |
 | [`crates/guard-engine`](crates/guard-engine) | The screening cascade |
 | [`crates/nodus-guard`](crates/nodus-guard) | The service (`nodus-guard` program) |
+| [`crates/guard-capture`](crates/guard-capture) | Text sample of bitchat, on hiha (`nodus-guard-capture`) |
 | [`schema/`](schema) | JSON schema of every message (checked by a test) |
 | [`xtask`](xtask) | Qualification (T0) and release builds |
 | [`docs/`](docs) | Architecture, plan, decisions, hiha runner |

@@ -24,6 +24,9 @@ serde_json = "1"
 sha2 = "0.10"
 # HTTP client of the model detectors (rustls, no OpenSSL).
 ureq = "3.5"
+# WebSocket client of the bitchat capture (Nostr relays), rustls.
+tungstenite = { version = "0.30", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }
+getrandom = "0.4"
 
 [profile.release]
 lto = "thin"

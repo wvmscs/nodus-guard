@@ -6,12 +6,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
 # Text sample from public bitchat geohash channels (decision D11)
 
 Real chat text for the bench, mostly to measure false positives (safe messages hidden by
-mistake). Public messages, given freely by their authors (owner, 2026-12-01). French
-version: to come with the tool (milestone 2).
+mistake). Public messages, given freely by their authors (owner, 2026-12-01). How to run
+it: [`CAPTURE.md`](CAPTURE.md); the notice: [`COLLECTION-NOTICE.md`](COLLECTION-NOTICE.md).
 
-## What bitchat publishes (to confirm against the bitchat source before coding)
+## What bitchat publishes
 
-Source: DeepWiki pages on the bitchat repository (secondary source), read 2026-12-02.
+Checked against the bitchat source on 2026-12-03 (`bitchat/Nostr/NostrProtocol.swift`,
+`NostrWireTypes.swift`, `GeoRelayDirectory.swift`).
 
 | Nostr kind | Content | Tags |
 | --- | --- | --- |
@@ -19,13 +20,15 @@ Source: DeepWiki pages on the bitchat repository (secondary source), read 2026-1
 | 20001 (ephemeral) | Presence, every few minutes, empty content | `g` only |
 
 - Each geohash has its own derived key: one author counts once per geohash.
-- Default relays: `wss://relay.damus.io`, `wss://nos.lol`, `wss://relay.primal.net`,
-  `wss://offchain.pub`, `wss://nostr21.com`.
+- A channel's relays: the 5 relays closest to the geohash's centre, from the list
+  `relays/online_relays_gps.csv` of bitchat's repository (about 340 relays), ties broken
+  by host. Default relays (other uses): `relay.damus.io`, `nos.lol`, `relay.primal.net`,
+  `offchain.pub`.
 - Levels: region (2), province, city (5), neighbourhood (6), block (7), building (8).
 
 ## How to find the busiest geohashes
 
-1. Listen to the default relays for 48 h, kinds 20000 and 20001, no geohash filter.
+1. Listen to every relay of the list for 48 h, kinds 20000 and 20001, no geohash filter.
 2. For each geohash: distinct authors present (20001), distinct authors writing (20000),
    messages, hours with activity. Rank by distinct writing authors, so that one bot cannot
    lead.

@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: 2026 William VITAL, FR (wvmscs)
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Survey of bitchat's location channels on hiha: 48 hours, counts only.
+# Install: docs/CAPTURE.md.
+[Unit]
+Description=nodus-guard: survey of bitchat location channels (counts only)
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStartPre=/usr/bin/mkdir -p %h/nodus-guard-data
+ExecStart=%h/.cargo/bin/nodus-guard-capture survey --out %h/nodus-guard-data/bitchat-survey.json --hours 48
+Restart=on-failure
+RestartSec=60
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: 2026 William VITAL, FR (wvmscs)
+# SPDX-License-Identifier: GPL-3.0-or-later
+[package]
+name = "guard-capture"
+description = "Text sample of public bitchat geohash channels, for the bench of nodus-guard"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "nodus-guard-capture"
+path = "src/main.rs"
+
+[dependencies]
+guard-engine = { workspace = true }
+anyhow = { workspace = true }
+clap = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+ureq = { workspace = true }
+tungstenite = { workspace = true }
+getrandom = { workspace = true }
