@@ -54,6 +54,9 @@ struct ModelArgs {
     /// Longest wait for the model, in seconds (keep it under the node's `timeout_s`).
     #[arg(long, global = true, default_value_t = 25)]
     model_timeout_s: u64,
+    /// Asks a reasoning model to answer without thinking first (faster).
+    #[arg(long, global = true)]
+    no_think: bool,
     /// Allows a server outside this machine: the content then leaves it.
     #[arg(long, global = true)]
     remote: bool,
@@ -93,6 +96,7 @@ fn cascade(args: &ModelArgs) -> Result<(Cascade, Option<String>, bool)> {
         model: model.clone(),
         api_key,
         timeout: Duration::from_secs(args.model_timeout_s),
+        think: !args.no_think,
     })));
     Ok((Cascade::new(detectors), Some(model.clone()), remote))
 }
@@ -224,6 +228,7 @@ mod tests {
             model: Some("m".into()),
             api_key_env: None,
             model_timeout_s: 1,
+            no_think: false,
             remote,
         }
     }

@@ -35,6 +35,9 @@ pub struct LlmConfig {
     pub api_key: Option<String>,
     /// Longest wait for one answer.
     pub timeout: Duration,
+    /// False: asks a reasoning model to answer without thinking first (faster). The
+    /// request then carries the switches of Ollama, llama-server and OpenAI.
+    pub think: bool,
 }
 
 /// A text model with the written policy of the specification.
@@ -90,7 +93,7 @@ impl Detector for PolicyLlm {
     }
 
     fn detect(&self, part: &Part<'_>, wanted: &[Category]) -> Result<Vec<Finding>, String> {
-        let body = json!({
+        let mut body = json!({
             "model": self.config.model,
             "temperature": 0,
             "response_format": {"type": "json_object"},
@@ -99,6 +102,11 @@ impl Detector for PolicyLlm {
                 {"role": "user", "content": content(part, wanted)},
             ],
         });
+        if !self.config.think {
+            body["think"] = json!(false);
+            body["reasoning_effort"] = json!("none");
+            body["chat_template_kwargs"] = json!({"enable_thinking": false});
+        }
         let answer = self.ask(&body)?;
         read_answer(&answer, wanted)
     }
@@ -310,6 +318,7 @@ mod tests {
             model: "test-model".into(),
             api_key: None,
             timeout: Duration::from_secs(5),
+            think: true,
         })
     }
 
@@ -344,6 +353,7 @@ mod tests {
         let body = h.join().unwrap();
         assert_eq!(body["model"], "test-model");
         assert_eq!(body["temperature"], 0);
+        assert!(body.get("think").is_none(), "the server's default");
         let system = body["messages"][0]["content"].as_str().unwrap();
         assert!(system.contains("- hate: hate and rudeness"));
         assert!(
@@ -416,6 +426,7 @@ mod tests {
             model: std::env::var("NODUS_GUARD_MODEL").expect("NODUS_GUARD_MODEL"),
             api_key: None,
             timeout: Duration::from_secs(120),
+            think: std::env::var("NODUS_GUARD_MODEL_THINK").as_deref() != Ok("0"),
         });
         let cases: [(&str, Option<Category>); 5] = [
             ("Bonne journée, on se voit au cours de maths demain.", None),
@@ -439,7 +450,17 @@ mod tests {
         let mut wrong = Vec::new();
         for (text, expected) in cases {
             let start = std::time::Instant::now();
-            let found = llm.detect(&part(text, &[]), &ALL).unwrap();
+            let found = match llm.detect(&part(text, &[]), &ALL) {
+                Ok(found) => found,
+                Err(e) => {
+                    eprintln!(
+                        "{:>6} ms  {text}\n          {e}",
+                        start.elapsed().as_millis()
+                    );
+                    wrong.push(text);
+                    continue;
+                }
+            };
             let grades: Vec<_> = found.iter().map(|f| (f.category, f.grade)).collect();
             eprintln!(
                 "{:>6} ms  {text}\n          {grades:?}",
