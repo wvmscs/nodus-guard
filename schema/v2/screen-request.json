@@ -1,0 +1,209 @@
+{
+  "$defs": {
+    "BlossomRef": {
+      "description": "A file on Blossom, encrypted like any B2 file.",
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "servers": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "sha256": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "sha256",
+        "key",
+        "servers"
+      ],
+      "type": "object"
+    },
+    "Category": {
+      "description": "The ten categories approved on 2026-11-30 (study, Q-E1). The keys are those of\n`b2-guard`: an unknown key makes the node's reading fail.",
+      "oneOf": [
+        {
+          "const": "nudity",
+          "description": "Nudity. Explicit: pornography. Recognised: a recognised work of art; a school or\nmedical document.",
+          "type": "string"
+        },
+        {
+          "const": "sexual_explicit",
+          "description": "Explicit sexual content. Explicit: sexual violence. Recognised: sex education; a\nmedical document.",
+          "type": "string"
+        },
+        {
+          "const": "violence",
+          "description": "Violence and horror. Explicit: blood, torture, real images of death. Recognised:\nnews, history, fiction without blood.",
+          "type": "string"
+        },
+        {
+          "const": "hate",
+          "description": "Hate and coarse language. Explicit: a call to hatred or violence against a group.\nRecognised: mild coarse language with no target.",
+          "type": "string"
+        },
+        {
+          "const": "harassment",
+          "description": "Harassment and solicitation of a minor. Explicit: a threat; a request for an\nintimate photo; a request for a secret meeting. Recognised: criticism with no\ninsult.",
+          "type": "string"
+        },
+        {
+          "const": "self_harm",
+          "description": "Suicide, self-harm, eating disorders. Explicit: incitement; instructions.\nRecognised: prevention; help.",
+          "type": "string"
+        },
+        {
+          "const": "drugs",
+          "description": "Drugs, alcohol, tobacco. Explicit: instructions; sale. Recognised: prevention;\ninformation.",
+          "type": "string"
+        },
+        {
+          "const": "weapons",
+          "description": "Weapons, danger, dangerous challenges. Explicit: making; buying; a dangerous\nchallenge. Recognised: hunting, sport, history, information.",
+          "type": "string"
+        },
+        {
+          "const": "gambling",
+          "description": "Gambling. Explicit: incitement to bet; a link to a betting site. Recognised:\ninformation.",
+          "type": "string"
+        },
+        {
+          "const": "personal_data",
+          "description": "Personal data. Explicit: telephone number, address, precise position. Recognised:\nfirst name; town.",
+          "type": "string"
+        }
+      ]
+    },
+    "MediaRef": {
+      "description": "The file of a content.",
+      "properties": {
+        "mime": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        },
+        "size": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "source": {
+          "$ref": "#/$defs/Source"
+        }
+      },
+      "required": [
+        "mime",
+        "size",
+        "sha256",
+        "source"
+      ],
+      "type": "object"
+    },
+    "Source": {
+      "description": "Where the service reads a file.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "A path readable by the service (T1, local T2).",
+          "properties": {
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The file itself, in base64 (remote T2, small files).",
+          "properties": {
+            "data": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "An encrypted file on Blossom (T3).",
+          "properties": {
+            "blossom": {
+              "$ref": "#/$defs/BlossomRef"
+            }
+          },
+          "required": [
+            "blossom"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A content to screen.",
+  "properties": {
+    "categories": {
+      "description": "The categories the node wants (tolerance above 0).",
+      "items": {
+        "$ref": "#/$defs/Category"
+      },
+      "type": "array"
+    },
+    "context": {
+      "description": "Up to ten earlier messages of the conversation, text only; sent only when\n`harassment` is asked for (progressive solicitation).",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "id": {
+      "description": "Identifier of the request, given back in the answer. No link with the user.",
+      "type": "string"
+    },
+    "lang": {
+      "description": "The language of the text, when known.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "media": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/MediaRef"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The file, when there is one."
+    },
+    "text": {
+      "description": "The text of the message, or the name of the file. May be empty.",
+      "type": "string"
+    },
+    "version": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "id",
+    "categories",
+    "text"
+  ],
+  "title": "ScreenRequest",
+  "type": "object"
+}

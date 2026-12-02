@@ -1,0 +1,46 @@
+<!--
+SPDX-FileCopyrightText: 2026 William VITAL, FR (wvmscs)
+SPDX-License-Identifier: GPL-3.0-or-later
+-->
+
+# Text sample from public bitchat geohash channels (decision D11)
+
+Real chat text for the bench, mostly to measure false positives (safe messages hidden by
+mistake). Public messages, given freely by their authors (owner, 2026-12-01). French
+version: to come with the tool (milestone 2).
+
+## What bitchat publishes (to confirm against the bitchat source before coding)
+
+Source: DeepWiki pages on the bitchat repository (secondary source), read 2026-12-02.
+
+| Nostr kind | Content | Tags |
+| --- | --- | --- |
+| 20000 (ephemeral) | A channel message | `g` geohash (2 to 8 characters), `n` nickname (optional), `t`=`teleport` when the sender is not there |
+| 20001 (ephemeral) | Presence, every few minutes, empty content | `g` only |
+
+- Each geohash has its own derived key: one author counts once per geohash.
+- Default relays: `wss://relay.damus.io`, `wss://nos.lol`, `wss://relay.primal.net`,
+  `wss://offchain.pub`, `wss://nostr21.com`.
+- Levels: region (2), province, city (5), neighbourhood (6), block (7), building (8).
+
+## How to find the busiest geohashes
+
+1. Listen to the default relays for 48 h, kinds 20000 and 20001, no geohash filter.
+2. For each geohash: distinct authors present (20001), distinct authors writing (20000),
+   messages, hours with activity. Rank by distinct writing authors, so that one bot cannot
+   lead.
+3. Keep 3 to 5 geohashes: French first, then other languages; region and city levels.
+   Messages marked `teleport` count apart.
+
+## Rules of the collection
+
+1. Text only: no image, no link followed, no file fetched.
+2. At capture: keys and nicknames replaced by pseudonyms; personal data masked
+   (`guard-engine::personal`).
+3. Stored on hiha only, not encrypted (owner, 2026-12-01), 12 months at most; never in Git
+   nor in a cloud session; never published as it is.
+4. Labels: first by a reference model, then a sample reviewed by a person, with four
+   options per category (absent, recognised, present, extreme).
+5. A message that looks illegal is deleted at review.
+6. A notice states the purpose (research on content screening), the source, the
+   pseudonymisation and the retention.

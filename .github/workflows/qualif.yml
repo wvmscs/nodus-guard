@@ -1,0 +1,73 @@
+# SPDX-FileCopyrightText: 2026 William VITAL, FR (wvmscs)
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# T0 on hiha (self-hosted runner of nodus-guard, account `ouroboros`, labels hiha + nodus-guard):
+# the check required before a merge into main. hiha costs nothing, so it runs on every PR
+# from this repository; never for a fork's PR: the repository is public and a self-hosted
+# runner executes the PR's code.
+name: Qualification
+
+on:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Commit or branch to qualify
+        default: main
+        required: true
+      build:
+        description: "Also build: linux, windows, all or target triples (empty: T0 only)"
+        default: ""
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qualif-${{ github.event.pull_request.number || inputs.ref }}
+  cancel-in-progress: true
+
+jobs:
+  hiha:
+    name: hiha (T0)
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, hiha, nodus-guard]
+    timeout-minutes: 60
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.event.pull_request.head.sha }}
+      - name: T0
+        # The runner's service does not read the login profile: cargo sits in ~/.cargo/bin,
+        # reuse in ~/.local/bin.
+        run: |
+          export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+          cargo xtask qualif test
+
+  builds:
+    name: hiha (builds)
+    needs: hiha
+    if: github.event_name == 'workflow_dispatch' && inputs.build != ''
+    runs-on: [self-hosted, hiha, nodus-guard]
+    timeout-minutes: 60
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - name: Builds
+        env:
+          TARGETS: ${{ inputs.build }}
+        # The runner's service does not read the login profile: zig sits in ~/.local/bin.
+        run: |
+          export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+          cargo xtask qualif build --targets "$TARGETS"
+      - name: Keep the builds
+        uses: actions/upload-artifact@v4
+        with:
+          name: nodus-guard-run-${{ github.run_number }}
+          path: dist/
+          retention-days: 14

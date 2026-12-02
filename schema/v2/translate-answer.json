@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A translated text, with the language it came from.",
+  "properties": {
+    "from": {
+      "type": "string"
+    },
+    "id": {
+      "type": "string"
+    },
+    "text": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "text",
+    "from"
+  ],
+  "title": "TranslateAnswer",
+  "type": "object"
+}
