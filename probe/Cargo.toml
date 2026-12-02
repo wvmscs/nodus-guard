@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: 2026 William VITAL, FR (wvmscs)
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Probe of milestone 0: do the inference engines build for every target? A workspace of
+# its own, outside T0, built by the `Probe` workflow on hiha.
+[package]
+name = "engine-probe"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.92"
+license = "GPL-3.0-or-later"
+publish = false
+
+[workspace]
+
+[dependencies]
+# llama.cpp, compiled from source (CMake, C++), linked statically; no OpenMP (its own
+# thread pool), so nothing to ship beside the program. `mtmd`: images, for the guard.
+llama-cpp-2 = { version = "=0.1.161", default-features = false, features = ["common", "mtmd"] }
+# Direct dependency so that build.rs reads DEP_LLAMA_GGML_CMAKE_DIR (Windows fix).
+llama-cpp-sys-2 = { version = "=0.1.161", default-features = false }
+# ONNX Runtime, loaded at run time: nothing to link, the library ships next to the program.
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["load-dynamic", "std"] }

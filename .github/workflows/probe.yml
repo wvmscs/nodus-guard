@@ -1,0 +1,63 @@
+# SPDX-FileCopyrightText: 2026 William VITAL, FR (wvmscs)
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Probe of milestone 0 on hiha: do llama.cpp (with images) and the ONNX Runtime binding
+# build for the Linux and Windows targets with cargo-zigbuild? Runs when `probe/` changes,
+# never for a fork's PR (public repository, self-hosted runner).
+name: Probe
+
+on:
+  pull_request:
+    paths:
+      - "probe/**"
+      - ".github/workflows/probe.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: probe-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: probe (${{ matrix.target }})
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, hiha, nodus-guard]
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      # One at a time: llama.cpp is a long C++ build.
+      max-parallel: 1
+      matrix:
+        target:
+          - x86_64-unknown-linux-gnu
+          - aarch64-unknown-linux-gnu
+          - x86_64-pc-windows-gnu
+          - aarch64-pc-windows-gnullvm
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_TARGET_AARCH64_PC_WINDOWS_GNULLVM_RUSTFLAGS: "-C link-arg=-lunwind"
+      # Outside the checkout: kept between runs (llama.cpp builds once), and out of reach
+      # of `reuse lint` in T0.
+      CARGO_TARGET_DIR: /home/ouroboros/.cache/nodus-guard-probe-target
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+          rustc --version; zig version; cargo zigbuild --version; cmake --version | head -1
+          rustup target add ${{ matrix.target }}
+      - name: Build
+        working-directory: probe
+        run: |
+          export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+          t=${{ matrix.target }}
+          case $t in *linux-gnu) zt=$t.2.31 ;; *) zt=$t ;; esac
+          cargo zigbuild --release --locked --target "$zt"
+          ls -l "$CARGO_TARGET_DIR/$t/release/"engine-probe*
+      - name: Run (amd64 Linux only)
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
+        working-directory: probe
+        run: "$CARGO_TARGET_DIR/x86_64-unknown-linux-gnu/release/engine-probe"
