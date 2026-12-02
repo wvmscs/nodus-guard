@@ -39,6 +39,9 @@ jobs:
     env:
       CARGO_TERM_COLOR: always
       CARGO_TARGET_AARCH64_PC_WINDOWS_GNULLVM_RUSTFLAGS: "-C link-arg=-lunwind"
+      # hiha's libclang (bindgen) does not know the `gnullvm` triple; the C ABI is that of
+      # `windows-gnu`. The last `--target` wins.
+      BINDGEN_EXTRA_CLANG_ARGS_aarch64_pc_windows_gnullvm: "--target=aarch64-pc-windows-gnu"
       # Outside the checkout: kept between runs (llama.cpp builds once), and out of reach
       # of `reuse lint` in T0.
       CARGO_TARGET_DIR: /home/ouroboros/.cache/nodus-guard-probe-target

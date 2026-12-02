@@ -13,6 +13,8 @@ workflow builds it on hiha when this directory changes.
   program), with `mtmd` (images, for the guard model).
 - `ort` with `load-dynamic`: nothing to link; the ONNX Runtime library of the target ships
   next to the program and is found at run time.
+- `aarch64-pc-windows-gnullvm`: an older libclang (hiha's) refuses this triple in bindgen;
+  the workflow gives bindgen `--target=aarch64-pc-windows-gnu` (same C ABI).
 - `build.rs`: on Windows (GNU), ggml names its static libraries `ggml*.a`, without the
   `lib` prefix that `llama-cpp-sys-2` 0.1.161 looks for, so they were not linked. The probe
   links them itself.
