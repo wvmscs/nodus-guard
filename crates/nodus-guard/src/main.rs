@@ -18,7 +18,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
-use guard_engine::llm::{LlmConfig, PolicyLlm};
+use guard_engine::llm::{LlmConfig, PolicyLlm, DEFAULT_POLICY};
 use guard_engine::{Cascade, Detector, PersonalRules};
 use guard_wire::v2::{self, Capabilities, Function, Media, Model, ScreenRequest};
 use guard_wire::{schemas, v1};
@@ -54,6 +54,10 @@ struct ModelArgs {
     /// Longest wait for the model, in seconds (keep it under the node's `timeout_s`).
     #[arg(long, global = true, default_value_t = 25)]
     model_timeout_s: u64,
+    /// The written policy given to the model (default: the one built in, `policy/text.txt`
+    /// of the repository). Changing the file needs no new build.
+    #[arg(long, global = true, value_name = "FILE")]
+    policy: Option<PathBuf>,
     /// Asks a reasoning model to answer without thinking first (faster).
     #[arg(long, global = true)]
     no_think: bool,
@@ -97,6 +101,10 @@ fn cascade(args: &ModelArgs) -> Result<(Cascade, Option<String>, bool)> {
         api_key,
         timeout: Duration::from_secs(args.model_timeout_s),
         think: !args.no_think,
+        policy: match &args.policy {
+            Some(f) => std::fs::read_to_string(f).with_context(|| f.display().to_string())?,
+            None => DEFAULT_POLICY.into(),
+        },
     })));
     Ok((Cascade::new(detectors), Some(model.clone()), remote))
 }
@@ -229,6 +237,7 @@ mod tests {
             api_key_env: None,
             model_timeout_s: 1,
             no_think: false,
+            policy: None,
             remote,
         }
     }

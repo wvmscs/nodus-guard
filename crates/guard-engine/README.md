@@ -23,7 +23,8 @@ The screening cascade of nodus-guard.
   asked for, the model chooses `absent`, `recognised`, `present` (`ordinary`) or
   `extreme` (`explicit`). The earlier messages go to the model only for `harassment`. An
   answer that misses a category, or a server that fails: its categories stay unchecked.
-  No proxy from the environment: the address is the operator's setting.
+  No proxy from the environment: the address is the operator's setting. The policy is
+  the text file `policy/text.txt` (built in; the operator may give another file).
 - `media_of`: the kind of part a media type is.
 
 Files are not read yet: a content with a file leaves every category unchecked.

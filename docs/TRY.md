@@ -70,6 +70,7 @@ In the node's setting (transport T1, B2 PR 193):
 | `--api-key-env` | Name of the environment variable that holds the server's access key, if it needs one. |
 | `--model-timeout-s` | Longest wait for the model (default 25 s). Keep it under the node's `timeout_s`. |
 | `--no-think` | Asks a reasoning model (Qwen 3.5…) to answer without thinking first. On hiha, Qwen 3.5 answers in about 1 s instead of 8 to 53 s, with the same answers. |
+| `--policy` | A file with the written policy given to the model (default: `policy/text.txt` of the repository, built in). Edit a copy and give it here: no new build. |
 | `--remote` | Needed when the server is not on this machine: the content then leaves it, and the capabilities say `"remote": true`. |
 
 Without `--model-url` and `--model`, only personal data is checked (without a model).
