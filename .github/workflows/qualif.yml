@@ -40,7 +40,11 @@ jobs:
         with:
           ref: ${{ inputs.ref || github.event.pull_request.head.sha }}
       - name: T0
-        run: cargo xtask qualif test
+        # The runner's service does not read the login profile: cargo sits in ~/.cargo/bin,
+        # reuse in ~/.local/bin.
+        run: |
+          export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+          cargo xtask qualif test
 
   builds:
     name: hiha (builds)

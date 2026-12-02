@@ -430,6 +430,6 @@ mod tests {
             }
         }
         let qualif = std::fs::read_to_string(dir.join("qualif.yml")).unwrap();
-        assert!(qualif.contains("run: cargo xtask qualif test"));
+        assert!(qualif.contains("\n          cargo xtask qualif test\n"));
     }
 }

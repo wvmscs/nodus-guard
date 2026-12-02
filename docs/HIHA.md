@@ -45,6 +45,7 @@ A self-hosted runner executes the code of the PR it qualifies. So:
 
    [Service]
    WorkingDirectory=%h/actions-runner-nodus-guard
+   Environment=PATH=%h/.local/bin:%h/.cargo/bin:/usr/local/bin:/usr/bin:/bin
    ExecStart=%h/actions-runner-nodus-guard/run.sh
    Restart=always
    RestartSec=10
