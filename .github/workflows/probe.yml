@@ -47,7 +47,7 @@ jobs:
       - name: Tools
         run: |
           export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
-          rustc --version; zig version; cargo zigbuild --version; cmake --version | head -1
+          rustc --version; zig version; cargo-zigbuild --version; cmake --version | head -1
           rustup target add ${{ matrix.target }}
       - name: Build
         working-directory: probe
