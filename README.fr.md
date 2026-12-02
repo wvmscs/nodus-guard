@@ -10,8 +10,9 @@ protection des mineurs. Un nœud B2 envoie un contenu (texte, image, son, vidéo
 nodus-guard dit ce qu'il trouve, par catégorie et par degré. Le nœud décide seul, avec la
 grille du profil de l'utilisateur. Version anglaise de référence : [`README.md`](README.md).
 
-**État : jalon 0 (socle).** Aucune analyse n'est encore codée. `nodus-guard screen`
-échoue exprès : le nœud garde donc tout contenu masqué.
+**État : jalon 1 (en cours).** Seules les données personnelles d'un texte sont vérifiées,
+sans modèle. Pour toute autre catégorie, `nodus-guard screen` échoue exprès : le nœud
+garde le contenu masqué.
 
 ## Ce qu'il fera
 

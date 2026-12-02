@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: 2026 William VITAL, FR (wvmscs)
+# SPDX-License-Identifier: GPL-3.0-or-later
+[package]
+name = "guard-engine"
+description = "The screening cascade of nodus-guard: detectors, findings, what was checked"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+guard-wire = { workspace = true }
+regex = { workspace = true }

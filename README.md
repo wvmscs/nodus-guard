@@ -10,8 +10,9 @@ protection of minors. A B2 node sends a content (text, image, sound, video); nod
 states what it finds, by category and grade. The node alone decides, with the grid of the
 user's profile. French version: [`README.fr.md`](README.fr.md).
 
-**State: milestone 0 (foundations).** No screening is coded yet. `nodus-guard screen`
-fails on purpose, so a node keeps every content hidden.
+**State: milestone 1 (in progress).** Only personal data in a text is checked, without a
+model. For any other category, `nodus-guard screen` fails on purpose, so a node keeps the
+content hidden.
 
 ## What it will do
 
@@ -43,6 +44,7 @@ cargo run -p nodus-guard -- schema schema/
 | Path | Content |
 | --- | --- |
 | [`crates/guard-wire`](crates/guard-wire) | Messages B2 ↔ nodus-guard, versions 1 and 2 |
+| [`crates/guard-engine`](crates/guard-engine) | The screening cascade |
 | [`crates/nodus-guard`](crates/nodus-guard) | The service (`nodus-guard` program) |
 | [`schema/`](schema) | JSON schema of every message (checked by a test) |
 | [`xtask`](xtask) | Qualification (T0) and release builds |

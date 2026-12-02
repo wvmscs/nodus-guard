@@ -9,10 +9,12 @@ The content screening service of B2.
 
 ## Features
 
-- `nodus-guard screen`: transport T1 (version 1). Milestone 0: no detector yet, so it
-  reads the request and fails (status 2, the reason on stderr, never the content); the
-  node keeps the content hidden. With no category asked for, it answers `{"findings":[]}`.
-- `nodus-guard capabilities`: the capabilities (version 2), empty until detectors exist.
+- `nodus-guard screen`: transport T1 (version 1), through the cascade of `guard-engine`.
+  It answers only when every category asked for was checked; otherwise it fails (status
+  2, the reason on stderr, never the content), and the node keeps the content hidden.
+  Checked today: personal data in a text.
+- `nodus-guard capabilities`: the capabilities (version 2): the categories checked on a
+  text.
 - `nodus-guard schema <dir>`: writes the JSON schemas.
 
 ## Used by

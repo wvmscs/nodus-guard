@@ -33,10 +33,11 @@ and the sound track (ffmpeg, "full" pack only).
 | Crate | Role |
 | --- | --- |
 | `guard-wire` | Messages versions 1 and 2, JSON schemas |
+| `guard-engine` | The cascade: detectors, findings, what was checked; personal data without a model |
 | `nodus-guard` | The program: `screen` (T1), later `serve` (T2) and the B2 node (T3) |
 | `xtask` | T0, release builds |
 
-To come: `guard-engine` (cascade, detectors), `guard-eval` (bench: recipes, test sets,
+To come: model detectors in `guard-engine`, `guard-eval` (bench: recipes, test sets,
 measures, the central study file), the setup page and installers. Reused from
 ouroboros-rs through Git at a fixed revision: `ouro-llm` (providers), `ouro-contracts`,
 `ouro-core` (`Spend::check`), `ouro-channels` and `ouro-mcp` (B2 network, T3).

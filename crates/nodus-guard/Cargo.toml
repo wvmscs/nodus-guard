@@ -16,6 +16,7 @@ path = "src/main.rs"
 
 [dependencies]
 guard-wire = { workspace = true }
+guard-engine = { workspace = true }
 anyhow = { workspace = true }
 clap = { workspace = true }
 serde_json = { workspace = true }

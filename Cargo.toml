@@ -14,7 +14,9 @@ authors = ["nodus-guard contributors"]
 
 [workspace.dependencies]
 guard-wire = { path = "crates/guard-wire" }
+guard-engine = { path = "crates/guard-engine" }
 anyhow = "1"
+regex = "1"
 clap = { version = "4", features = ["derive"] }
 schemars = "1"
 serde = { version = "1", features = ["derive"] }

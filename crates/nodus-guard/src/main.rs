@@ -4,8 +4,9 @@
 //! `nodus-guard`: the content screening service of B2.
 //!
 //! - `nodus-guard screen`: transport T1, the program a B2 node starts once per content
-//!   (version 1 today). No screening is coded yet: it reads the request, then fails, so
-//!   the node keeps the content hidden ("not analysed"). Never "nothing found" by default.
+//!   (version 1 today). It answers only when every category asked for was checked;
+//!   otherwise it fails, so the node keeps the content hidden ("not analysed"). Never
+//!   "nothing found" by default. Checked today: personal data in a text, without a model.
 //! - `nodus-guard capabilities`: what the service can do (version 2).
 //! - `nodus-guard schema <dir>`: writes the JSON schema of every message.
 
@@ -15,7 +16,8 @@ use std::process::ExitCode;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
-use guard_wire::v2::{self, Capabilities};
+use guard_engine::Cascade;
+use guard_wire::v2::{self, Capabilities, Function, Media, ScreenRequest};
 use guard_wire::{schemas, v1};
 
 /// Name of the service in its capabilities (decision D2, 2026-12-01).
@@ -45,39 +47,38 @@ enum Command {
     },
 }
 
-/// What this build can do: nothing checked yet, so a node keeps every content hidden.
-fn capabilities() -> Capabilities {
+/// What this build can do. A category is listed when it is checked on a text; the
+/// answer of each request still says what was not checked (a file, for now).
+fn capabilities(cascade: &Cascade) -> Capabilities {
+    let categories = cascade.categories(Media::Text);
+    let screens = !categories.is_empty();
     Capabilities {
         version: v2::VERSION,
         service: SERVICE.into(),
         service_version: env!("CARGO_PKG_VERSION").into(),
         models: Vec::new(),
-        categories: Vec::new(),
-        media: Vec::new(),
+        categories,
+        media: if screens {
+            vec![Media::Text]
+        } else {
+            Vec::new()
+        },
         max_bytes: 0,
         languages: Vec::new(),
-        functions: Vec::new(),
+        functions: if screens {
+            vec![Function::Screen]
+        } else {
+            Vec::new()
+        },
         remote: false,
     }
 }
 
 /// Transport T1. The content is read, never written anywhere (specification §6.1).
-fn screen(input: &[u8]) -> Result<v1::Answer, String> {
+fn screen(cascade: &Cascade, input: &[u8]) -> Result<v1::Answer, String> {
     let request = v1::Request::parse(input)?;
-    // No detector yet: every category asked for is unchecked, and version 1 cannot say
-    // so; failing keeps the content hidden.
-    let answer = v2::ScreenAnswer {
-        version: v2::VERSION,
-        id: String::new(),
-        status: v2::Status::Analysed,
-        findings: Vec::new(),
-        unchecked: request.categories.clone(),
-        lang: None,
-        model: None,
-        duration_ms: None,
-        reason: None,
-        retry_after_s: None,
-    };
+    let answer = cascade.screen(&ScreenRequest::from_v1("t1", &request));
+    // Version 1 cannot say "not checked": failing keeps the content hidden.
     answer.to_v1().map_err(|e| format!("not analysed: {e:?}"))
 }
 
@@ -96,7 +97,7 @@ fn run() -> Result<ExitCode> {
         Command::Screen => {
             let mut input = Vec::new();
             std::io::stdin().read_to_end(&mut input)?;
-            match screen(&input) {
+            match screen(&Cascade::standard(), &input) {
                 Ok(answer) => {
                     let mut out = std::io::stdout().lock();
                     serde_json::to_writer(&mut out, &answer)?;
@@ -111,7 +112,10 @@ fn run() -> Result<ExitCode> {
             }
         }
         Command::Capabilities => {
-            println!("{}", serde_json::to_string_pretty(&capabilities())?);
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&capabilities(&Cascade::standard()))?
+            );
             Ok(ExitCode::SUCCESS)
         }
         Command::Schema { dir } => {
@@ -130,23 +134,42 @@ fn run() -> Result<ExitCode> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use guard_wire::{Category, Grade};
 
     #[test]
-    fn nothing_is_claimed_before_a_detector_exists() {
-        let c = capabilities();
+    fn capabilities_list_what_is_checked() {
+        let c = capabilities(&Cascade::standard());
         assert_eq!(c.service, "nodus-guard");
-        assert!(c.categories.is_empty() && c.functions.is_empty() && !c.remote);
+        assert_eq!(c.categories, [Category::PersonalData]);
+        assert_eq!(c.media, [Media::Text]);
+        assert!(!c.remote);
+        let none = capabilities(&Cascade::new(Vec::new()));
+        assert!(none.categories.is_empty() && none.functions.is_empty());
     }
 
-    /// Until screening is coded, every content stays hidden: T1 fails, never answers
-    /// "nothing found".
+    #[test]
+    fn screens_personal_data_in_a_text() {
+        let c = Cascade::standard();
+        let req = br#"{"version":1,"categories":["personal_data"],"text":"mon 06 12 34 56 78"}"#;
+        let a = screen(&c, req).unwrap();
+        assert_eq!(a.findings.len(), 1);
+        assert_eq!(a.findings[0].category, Category::PersonalData);
+        assert_eq!(a.findings[0].grade, Grade::Explicit);
+        let clean = br#"{"version":1,"categories":["personal_data"],"text":"salut"}"#;
+        assert_eq!(screen(&c, clean).unwrap(), v1::Answer::default());
+    }
+
+    /// A category no detector checks, or a file, makes T1 fail: never "nothing found".
     #[test]
     fn screen_fails_rather_than_says_nothing_found() {
-        let req = br#"{"version":1,"categories":["nudity"],"text":"bonjour"}"#;
-        assert!(screen(req).unwrap_err().starts_with("not analysed"));
-        assert!(screen(b"{}").is_err());
-        // No category asked for: nothing to check, an empty answer is true.
+        let c = Cascade::standard();
+        let req = br#"{"version":1,"categories":["nudity","personal_data"],"text":"bonjour"}"#;
+        assert!(screen(&c, req).unwrap_err().starts_with("not analysed"));
+        let file = br#"{"version":1,"categories":["personal_data"],"text":"a.jpg",
+                        "file":"/tmp/a.jpg","mime":"image/jpeg"}"#;
+        assert!(screen(&c, file).is_err());
+        assert!(screen(&c, b"{}").is_err());
         let none = br#"{"version":1,"categories":[],"text":"bonjour"}"#;
-        assert_eq!(screen(none).unwrap(), v1::Answer::default());
+        assert_eq!(screen(&c, none).unwrap(), v1::Answer::default());
     }
 }
