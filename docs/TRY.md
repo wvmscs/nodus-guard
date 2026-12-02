@@ -18,7 +18,7 @@ Use [Ollama](https://ollama.com) (macOS, Linux, Windows).
 2. Get a model:
 
    ```sh
-   ollama pull qwen2.5:7b
+   ollama pull qwen3.5
    ```
 
 3. Make sure Ollama runs. Its address is `http://127.0.0.1:11434/v1`.
@@ -33,10 +33,10 @@ Build it from this repository (`cargo build --release -p nodus-guard`). The prog
 ## 3. Try it alone
 
 ```sh
-nodus-guard capabilities --model-url http://127.0.0.1:11434/v1 --model qwen2.5:7b
+nodus-guard capabilities --model-url http://127.0.0.1:11434/v1 --model qwen3.5 --no-think
 
 echo '{"version":1,"categories":["gambling","hate","personal_data"],"text":"Parie 50 € sur bet-gagnant.example"}' \
-  | nodus-guard screen --model-url http://127.0.0.1:11434/v1 --model qwen2.5:7b
+  | nodus-guard screen --model-url http://127.0.0.1:11434/v1 --model qwen3.5 --no-think
 ```
 
 The answer gives the categories found, with their grade:
@@ -56,7 +56,7 @@ In the node's setting (transport T1, B2 PR 193):
 {
   "kind": "command",
   "program": "/path/to/nodus-guard",
-  "args": ["screen", "--model-url", "http://127.0.0.1:11434/v1", "--model", "qwen2.5:7b"],
+  "args": ["screen", "--model-url", "http://127.0.0.1:11434/v1", "--model", "qwen3.5", "--no-think"],
   "timeout_s": 30
 }
 ```
@@ -69,6 +69,7 @@ In the node's setting (transport T1, B2 PR 193):
 | `--model` | Name of the model on that server. |
 | `--api-key-env` | Name of the environment variable that holds the server's access key, if it needs one. |
 | `--model-timeout-s` | Longest wait for the model (default 25 s). Keep it under the node's `timeout_s`. |
+| `--no-think` | Asks a reasoning model (Qwen 3.5…) to answer without thinking first. On hiha, Qwen 3.5 answers in about 1 s instead of 8 to 53 s, with the same answers. |
 | `--remote` | Needed when the server is not on this machine: the content then leaves it, and the capabilities say `"remote": true`. |
 
 Without `--model-url` and `--model`, only personal data is checked (without a model).

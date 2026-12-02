@@ -19,7 +19,7 @@ Utilisez [Ollama](https://ollama.com) (macOS, Linux, Windows).
 2. Prenez un modèle :
 
    ```sh
-   ollama pull qwen2.5:7b
+   ollama pull qwen3.5
    ```
 
 3. Vérifiez qu'Ollama tourne. Son adresse est `http://127.0.0.1:11434/v1`.
@@ -34,10 +34,10 @@ Compilez-le depuis ce dépôt (`cargo build --release -p nodus-guard`). Le progr
 ## 3. L'essayer seul
 
 ```sh
-nodus-guard capabilities --model-url http://127.0.0.1:11434/v1 --model qwen2.5:7b
+nodus-guard capabilities --model-url http://127.0.0.1:11434/v1 --model qwen3.5 --no-think
 
 echo '{"version":1,"categories":["gambling","hate","personal_data"],"text":"Parie 50 € sur bet-gagnant.example"}' \
-  | nodus-guard screen --model-url http://127.0.0.1:11434/v1 --model qwen2.5:7b
+  | nodus-guard screen --model-url http://127.0.0.1:11434/v1 --model qwen3.5 --no-think
 ```
 
 La réponse donne les catégories trouvées, avec leur degré :
@@ -57,7 +57,7 @@ Dans le réglage du nœud (transport T1, PR 193 de B2) :
 {
   "kind": "command",
   "program": "/chemin/de/nodus-guard",
-  "args": ["screen", "--model-url", "http://127.0.0.1:11434/v1", "--model", "qwen2.5:7b"],
+  "args": ["screen", "--model-url", "http://127.0.0.1:11434/v1", "--model", "qwen3.5", "--no-think"],
   "timeout_s": 30
 }
 ```
@@ -70,6 +70,7 @@ Dans le réglage du nœud (transport T1, PR 193 de B2) :
 | `--model` | Nom du modèle sur ce serveur. |
 | `--api-key-env` | Nom de la variable d'environnement qui contient la clé d'accès du serveur, s'il en faut une. |
 | `--model-timeout-s` | Attente maximale du modèle (25 s par défaut). Gardez-la sous le `timeout_s` du nœud. |
+| `--no-think` | Demande à un modèle qui raisonne (Qwen 3.5…) de répondre sans réfléchir d'abord. Sur hiha, Qwen 3.5 répond alors en 1 s environ au lieu de 8 à 53 s, avec les mêmes réponses. |
 | `--remote` | Obligatoire quand le serveur n'est pas sur cette machine : le contenu en sort alors, et les capacités disent `"remote": true`. |
 
 Sans `--model-url` ni `--model`, seules les données personnelles sont vérifiées (sans
