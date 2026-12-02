@@ -52,12 +52,17 @@ jobs:
           export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
           rustc --version; zig version; cargo-zigbuild --version; cmake --version | head -1
           rustup target add ${{ matrix.target }}
+          clang --version | head -1 || true
+          ls -d /usr/lib/llvm-*/lib 2>/dev/null || true
       - name: Build
         working-directory: probe
         run: |
           export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
           t=${{ matrix.target }}
           case $t in *linux-gnu) zt=$t.2.31 ;; *) zt=$t ;; esac
+          # bindgen takes the newest libclang installed (an older one refuses `gnullvm`).
+          newest=$(ls -d /usr/lib/llvm-*/lib 2>/dev/null | sort -V | tail -1)
+          if [ -n "$newest" ]; then export LIBCLANG_PATH="$newest"; echo "LIBCLANG_PATH=$newest"; fi
           cargo zigbuild --release --locked --target "$zt"
           ls -l "$CARGO_TARGET_DIR/$t/release/"engine-probe*
       - name: Run (amd64 Linux only)
