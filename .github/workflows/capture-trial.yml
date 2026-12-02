@@ -1,0 +1,62 @@
+# SPDX-FileCopyrightText: 2026 William VITAL, FR (wvmscs)
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Trial of the bitchat capture on hiha: a 6-minute survey of every relay, then a 6-minute
+# capture of the busiest geohash, in a temporary directory deleted at the end. Prints
+# counts only, never a message text. Runs when the capture changes, never for a fork's PR
+# (public repository, self-hosted runner).
+name: Capture trial
+
+on:
+  pull_request:
+    paths:
+      - "crates/guard-capture/**"
+      - ".github/workflows/capture-trial.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: capture-trial-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  trial:
+    name: capture trial (hiha)
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, hiha, nodus-guard]
+    timeout-minutes: 30
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Build
+        run: |
+          export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+          cargo build -q --release -p guard-capture
+      - name: Survey, 6 minutes
+        run: |
+          d="$RUNNER_TEMP/capture-trial"; rm -rf "$d"; mkdir -p "$d"
+          target/release/nodus-guard-capture survey --out "$d/survey.json" --hours 0.1 2> "$d/survey.log"
+          echo "relays listening: $(grep -c ': listening' "$d/survey.log")"
+          python3 - "$d/survey.json" <<'PY'
+          import json, sys
+          r = json.load(open(sys.argv[1]))
+          print(f"{r['relays']} relays, {len(r['geohashes'])} geohashes")
+          for g in r["geohashes"][:15]:
+              print(g["geohash"], "writers", g["writers"], "present", g["present"], "messages", g["messages"])
+          PY
+      - name: Capture of the busiest geohash, 6 minutes
+        run: |
+          d="$RUNNER_TEMP/capture-trial"
+          g=$(python3 -c "import json,sys; r=json.load(open(sys.argv[1]))['geohashes']; print(next((x['geohash'] for x in r if x['messages']), r[0]['geohash'] if r else 'u0'))" "$d/survey.json")
+          echo "geohash: $g"
+          target/release/nodus-guard-capture capture --dir "$d/sample" --geohash "$g" --hours 0.1 2> "$d/capture.log"
+          tail -3 "$d/capture.log"
+          find "$d/sample" -name '*.jsonl' -printf '%P ' -exec sh -c 'wc -l < "$1"' _ {} \;
+          ls -a "$d/sample"
+      - name: Delete the trial's files
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/capture-trial"
