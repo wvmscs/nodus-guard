@@ -6,7 +6,10 @@
 
 fn main() {
     let backend = llama_cpp_2::llama_backend::LlamaBackend::init();
-    println!("llama.cpp: {}", if backend.is_ok() { "ok" } else { "init failed" });
+    println!(
+        "llama.cpp: {}",
+        if backend.is_ok() { "ok" } else { "init failed" }
+    );
     // `load-dynamic`: the library is found at run time (ORT_DYLIB_PATH); not needed to build.
     println!("ort: linked (load-dynamic)");
 }
