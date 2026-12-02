@@ -6,18 +6,21 @@
 //! - `nodus-guard screen`: transport T1, the program a B2 node starts once per content
 //!   (version 1 today). It answers only when every category asked for was checked;
 //!   otherwise it fails, so the node keeps the content hidden ("not analysed"). Never
-//!   "nothing found" by default. Checked today: personal data in a text, without a model.
+//!   "nothing found" by default. Checked today, in a text: personal data without a model;
+//!   with `--model-url` and `--model`, the ten categories by a text model.
 //! - `nodus-guard capabilities`: what the service can do (version 2).
 //! - `nodus-guard schema <dir>`: writes the JSON schema of every message.
 
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::time::Duration;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
-use guard_engine::Cascade;
-use guard_wire::v2::{self, Capabilities, Function, Media, ScreenRequest};
+use guard_engine::llm::{LlmConfig, PolicyLlm, DEFAULT_POLICY};
+use guard_engine::{Cascade, Detector, PersonalRules};
+use guard_wire::v2::{self, Capabilities, Function, Media, Model, ScreenRequest};
 use guard_wire::{schemas, v1};
 
 /// Name of the service in its capabilities (decision D2, 2026-12-01).
@@ -32,6 +35,35 @@ const SERVICE: &str = "nodus-guard";
 struct Cli {
     #[command(subcommand)]
     command: Command,
+    #[command(flatten)]
+    model: ModelArgs,
+}
+
+/// The text model, behind an OpenAI-compatible server (Ollama, llama-server…).
+#[derive(clap::Args)]
+struct ModelArgs {
+    /// Base URL of the server's API, such as `http://127.0.0.1:11434/v1` (Ollama).
+    #[arg(long, global = true, requires = "model")]
+    model_url: Option<String>,
+    /// The model's name on that server, such as `qwen2.5:7b`.
+    #[arg(long, global = true, requires = "model_url")]
+    model: Option<String>,
+    /// Name of the environment variable that holds the server's access key, if any.
+    #[arg(long, global = true, value_name = "VARIABLE")]
+    api_key_env: Option<String>,
+    /// Longest wait for the model, in seconds (keep it under the node's `timeout_s`).
+    #[arg(long, global = true, default_value_t = 25)]
+    model_timeout_s: u64,
+    /// The written policy given to the model (default: the one built in, `policy/text.txt`
+    /// of the repository). Changing the file needs no new build.
+    #[arg(long, global = true, value_name = "FILE")]
+    policy: Option<PathBuf>,
+    /// Asks a reasoning model to answer without thinking first (faster).
+    #[arg(long, global = true)]
+    no_think: bool,
+    /// Allows a server outside this machine: the content then leaves it.
+    #[arg(long, global = true)]
+    remote: bool,
 }
 
 #[derive(Subcommand)]
@@ -47,16 +79,64 @@ enum Command {
     },
 }
 
+/// The cascade the settings ask for, and whether content leaves the machine.
+fn cascade(args: &ModelArgs) -> Result<(Cascade, Option<String>, bool)> {
+    let mut detectors: Vec<Box<dyn Detector>> = vec![Box::new(PersonalRules)];
+    let (Some(url), Some(model)) = (&args.model_url, &args.model) else {
+        return Ok((Cascade::new(detectors), None, false));
+    };
+    let remote = !is_local(url)?;
+    if remote && !args.remote {
+        anyhow::bail!(
+            "the model server is not on this machine: add --remote to send it the content"
+        );
+    }
+    let api_key = match &args.api_key_env {
+        Some(var) => Some(std::env::var(var).with_context(|| format!("variable {var}"))?),
+        None => None,
+    };
+    detectors.push(Box::new(PolicyLlm::new(LlmConfig {
+        url: url.clone(),
+        model: model.clone(),
+        api_key,
+        timeout: Duration::from_secs(args.model_timeout_s),
+        think: !args.no_think,
+        policy: match &args.policy {
+            Some(f) => std::fs::read_to_string(f).with_context(|| f.display().to_string())?,
+            None => DEFAULT_POLICY.into(),
+        },
+    })));
+    Ok((Cascade::new(detectors), Some(model.clone()), remote))
+}
+
+/// True when the URL names this machine.
+fn is_local(url: &str) -> Result<bool> {
+    let uri: guard_engine::Uri = url.parse().with_context(|| format!("URL {url}"))?;
+    let host = uri.host().context("URL without a host")?;
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    Ok(host.eq_ignore_ascii_case("localhost")
+        || host
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback()))
+}
+
 /// What this build can do. A category is listed when it is checked on a text; the
 /// answer of each request still says what was not checked (a file, for now).
-fn capabilities(cascade: &Cascade) -> Capabilities {
+fn capabilities(cascade: &Cascade, model: Option<String>, remote: bool) -> Capabilities {
     let categories = cascade.categories(Media::Text);
     let screens = !categories.is_empty();
     Capabilities {
         version: v2::VERSION,
         service: SERVICE.into(),
         service_version: env!("CARGO_PKG_VERSION").into(),
-        models: Vec::new(),
+        models: model
+            .into_iter()
+            .map(|name| Model {
+                name,
+                version: String::new(),
+                media: vec![Media::Text],
+            })
+            .collect(),
         categories,
         media: if screens {
             vec![Media::Text]
@@ -70,7 +150,7 @@ fn capabilities(cascade: &Cascade) -> Capabilities {
         } else {
             Vec::new()
         },
-        remote: false,
+        remote,
     }
 }
 
@@ -93,11 +173,13 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<ExitCode> {
-    match Cli::parse().command {
+    let cli = Cli::parse();
+    match cli.command {
         Command::Screen => {
+            let (cascade, _, _) = cascade(&cli.model)?;
             let mut input = Vec::new();
             std::io::stdin().read_to_end(&mut input)?;
-            match screen(&Cascade::standard(), &input) {
+            match screen(&cascade, &input) {
                 Ok(answer) => {
                     let mut out = std::io::stdout().lock();
                     serde_json::to_writer(&mut out, &answer)?;
@@ -112,9 +194,10 @@ fn run() -> Result<ExitCode> {
             }
         }
         Command::Capabilities => {
+            let (cascade, model, remote) = cascade(&cli.model)?;
             println!(
                 "{}",
-                serde_json::to_string_pretty(&capabilities(&Cascade::standard()))?
+                serde_json::to_string_pretty(&capabilities(&cascade, model, remote))?
             );
             Ok(ExitCode::SUCCESS)
         }
@@ -138,13 +221,50 @@ mod tests {
 
     #[test]
     fn capabilities_list_what_is_checked() {
-        let c = capabilities(&Cascade::standard());
+        let c = capabilities(&Cascade::standard(), None, false);
         assert_eq!(c.service, "nodus-guard");
         assert_eq!(c.categories, [Category::PersonalData]);
         assert_eq!(c.media, [Media::Text]);
         assert!(!c.remote);
-        let none = capabilities(&Cascade::new(Vec::new()));
+        let none = capabilities(&Cascade::new(Vec::new()), None, false);
         assert!(none.categories.is_empty() && none.functions.is_empty());
+    }
+
+    fn args(url: &str, remote: bool) -> ModelArgs {
+        ModelArgs {
+            model_url: Some(url.into()),
+            model: Some("m".into()),
+            api_key_env: None,
+            model_timeout_s: 1,
+            no_think: false,
+            policy: None,
+            remote,
+        }
+    }
+
+    #[test]
+    fn a_model_checks_the_ten_categories() {
+        let (c, model, remote) = cascade(&args("http://127.0.0.1:11434/v1", false)).unwrap();
+        let caps = capabilities(&c, model, remote);
+        assert_eq!(caps.categories, Category::ALL);
+        assert_eq!(caps.models[0].name, "m");
+        assert!(!caps.remote);
+    }
+
+    #[test]
+    fn a_distant_server_needs_remote() {
+        for local in [
+            "http://localhost:8080/v1",
+            "http://[::1]:1/v1",
+            "http://127.0.0.2/",
+        ] {
+            assert!(is_local(local).unwrap(), "{local}");
+        }
+        let far = "https://api.example.org/v1";
+        assert!(cascade(&args(far, false)).is_err());
+        let (c, model, remote) = cascade(&args(far, true)).unwrap();
+        assert!(capabilities(&c, model, remote).remote);
+        assert!(is_local("not a url").is_err());
     }
 
     #[test]

@@ -20,6 +20,9 @@ use std::time::Instant;
 use guard_wire::v2::{self, Finding, Media, ScreenAnswer, ScreenRequest, Status};
 use guard_wire::{Category, Grade};
 
+pub mod llm;
+/// URLs, as the HTTP client reads them.
+pub use ureq::http::Uri;
 pub mod personal;
 
 /// What a detector reads.
