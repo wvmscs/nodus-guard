@@ -1,0 +1,31 @@
+# SPDX-FileCopyrightText: 2026 William VITAL, FR (wvmscs)
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# The durable tools of the repository and their sheets, then the throwaway tools.
+# Every path found by `discover` (criteria.toml) is listed here exactly once.
+# Checked by `cargo xtask tools` (and in T0).
+#
+# [[tool]]
+# name = "…"                 # name of the tool
+# sheet = "….md"             # its sheet, in docs/tools/
+# entries = ["…"]            # paths found by `discover` that it covers
+#
+# [[throwaway]]
+# entry = "…"                # a path found by `discover`
+# reason = "…"               # why it is not documented
+# until = "YYYY-MM-DD"       # after this date T0 fails: delete it, or give it a sheet
+
+[[tool]]
+name = "nodus-guard"
+sheet = "nodus-guard.md"
+entries = ["crates/nodus-guard/src/main.rs"]
+
+[[tool]]
+name = "xtask"
+sheet = "xtask.md"
+entries = ["xtask/src/main.rs"]
+
+[[throwaway]]
+entry = "probe/src/main.rs"
+reason = "Milestone 0 build probe of llama.cpp and ONNX Runtime; it only proves that they cross-compile, and goes when guard-engine builds them itself."
+until = "2027-03-01"

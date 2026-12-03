@@ -1,0 +1,46 @@
+<!--
+SPDX-FileCopyrightText: 2026 William VITAL, FR (wvmscs)
+SPDX-License-Identifier: GPL-3.0-or-later
+-->
+
+# cargo xtask: tool sheet
+
+The qualification of the repository: `doctor`, `qualif test` (T0), `qualif build`
+(release builds), `tools` (the tool sheets). Criteria: [`criteria.toml`](criteria.toml).
+
+## Inputs
+
+The repository it lives in, found from its own place (`xtask/`). `qualif build` takes the
+targets from `--targets` (default `linux,windows`). `tools` reads
+`docs/tools/criteria.toml` and `docs/tools/registry.toml`. The workflow `Qualification`
+on hiha runs `qualif test` for every pull request.
+
+## Data kept
+
+`qualif build` writes the binaries into `dist/<target>/` and their sums into
+`dist/SHA256SUMS`, at each run; lines of targets not built in that run stay. Cargo keeps
+its build cache in `target/`. The other commands write nothing.
+
+## Metrics
+
+Each step prints its name, its result (`ok` or `FAILED`) and its duration in seconds;
+`qualif build` prints the size of each binary in MiB and the tools' versions. The exit
+status is 0 when all is green. The logs of the workflow `Qualification` keep them on GitHub.
+
+## Manual
+
+Commands: [`AGENTS.md`](../../AGENTS.md) (Commands) and `cargo xtask --help`. Tools to
+install: `cargo xtask doctor`. Tool sheets: [`README.md`](README.md).
+
+## Data management
+
+`dist/` and `target/` are not in Git and are never purged by xtask: delete `dist/` before
+a release build to start clean, and run `cargo clean` when `target/` is too large. Formats:
+binaries of each target, `SHA256SUMS` in the format of `sha256sum`.
+
+## Recommendations and estimates
+
+Run `qualif test` before asking for a merge; on hiha it is the gate. Estimates (seen in
+cloud sessions, 2026-11): `target/` grows to several GB for a full T0 (about 5 to 10 GB
+with clippy and tests); a release build of one target takes some minutes and several GB of
+memory with thin LTO; the network is used only to download crates the first time.

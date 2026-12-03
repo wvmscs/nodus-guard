@@ -35,6 +35,12 @@ réutilise des crates. **Dépôt public.**
 11. **README des crates et schémas JSON à jour** (un test vérifie les schémas).
 12. **Langue du dépôt : anglais (UK)** ; un document français est à côté (`nom.fr.md`).
 13. Les tests réels (modèles, fournisseurs, b2) sont `#[ignore]`.
+14. **Chaque outil durable a une fiche** dans `docs/tools/` : entrées, données conservées,
+    métriques, manuel, exploitation des données, recommandations et estimations. Un
+    script jetable va dans un dossier `scratch/`, ou dans `docs/tools/registry.toml` avec
+    une date de fin. Critères : `docs/tools/criteria.toml` ; `cargo xtask tools` les
+    vérifie, et T0 aussi. Claude Code lance son agent `tool-quality` quand un outil est
+    ajouté ou changé.
 
 ## Développement et qualification
 
