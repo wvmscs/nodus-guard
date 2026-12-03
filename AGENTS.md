@@ -28,6 +28,7 @@ reuses. **Public repository.**
 cargo xtask doctor            # missing tools and how to install them
 cargo xtask qualif test       # T0: exactly the CI checks
 cargo xtask qualif build      # release builds into dist/ (linux,windows by default; on hiha)
+cargo xtask tools             # every durable tool has a complete sheet (docs/tools/)
 cargo test -p <crate>         # during development
 ```
 
@@ -64,6 +65,13 @@ T0 runs `reuse lint`, `cargo fmt --all -- --check`, `cargo clippy --workspace --
     English version (`name.fr.md`).
 13. Real-world tests (models, providers, b2) are `#[ignore]`, enabled by an environment
     variable.
+14. **Every durable tool has a tool sheet** in [`docs/tools/`](docs/tools/README.md): how it
+    chooses its inputs, the data it keeps and how often, its metrics, its manual, how its
+    data is managed (retention, purges, deduplication, formats), and recommendations with
+    estimates (disk, network, processor, memory). A throwaway script goes under a
+    `scratch/` directory, or into `docs/tools/registry.toml` with an end date. The
+    criteria are in `docs/tools/criteria.toml`; `cargo xtask tools` checks them, and T0
+    with it. When a tool is added or changed, Claude Code runs its agent `tool-quality`.
 
 ## Development and qualification
 

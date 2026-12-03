@@ -7,6 +7,7 @@
 //! - `qualif test`: T0, the checks run on hiha for every PR (workflow `Qualification`).
 //! - `qualif build`: release builds of `nodus-guard` for the five targets, cross-compiled on
 //!   hiha with `cargo zigbuild` (Linux and Windows), into `dist/`; macOS only on a Mac.
+//! - `tools`: every durable tool has a complete tool sheet (`docs/tools/`); T0 checks it.
 //!
 //! The project uses no GitHub-hosted runner: every workflow runs on the self-hosted hiha
 //! runner, and a test enforces it.
@@ -19,6 +20,8 @@ use std::time::Instant;
 use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand};
 use sha2::{Digest, Sha256};
+
+mod tools;
 
 #[derive(Parser)]
 #[command(name = "cargo xtask")]
@@ -36,6 +39,8 @@ enum Top {
         #[command(subcommand)]
         command: Qualif,
     },
+    /// Checks that every durable tool has a complete sheet (criteria: docs/tools/criteria.toml).
+    Tools,
 }
 
 #[derive(Subcommand)]
@@ -365,6 +370,7 @@ fn qualif_test() -> Result<()> {
 fn main() -> Result<()> {
     match Cli::parse().command {
         Top::Doctor => doctor(),
+        Top::Tools => tools::run(&root()),
         Top::Qualif {
             command: Qualif::Test,
         } => qualif_test(),
