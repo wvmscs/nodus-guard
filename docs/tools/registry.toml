@@ -21,6 +21,11 @@ sheet = "nodus-guard.md"
 entries = ["crates/nodus-guard/src/main.rs"]
 
 [[tool]]
+name = "nodus-guard-capture"
+sheet = "guard-capture.md"
+entries = ["crates/guard-capture/src/main.rs"]
+
+[[tool]]
 name = "xtask"
 sheet = "xtask.md"
 entries = ["xtask/src/main.rs"]

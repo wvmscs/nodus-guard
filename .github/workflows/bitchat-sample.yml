@@ -1,0 +1,40 @@
+# SPDX-FileCopyrightText: 2026 William VITAL, FR (wvmscs)
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# State of the bitchat sample on hiha, for the agents that cannot reach hiha: the survey's
+# ranking (counts only) and the number of messages kept per geohash and day. Never a
+# message text. Run by hand.
+name: Bitchat sample
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  state:
+    name: bitchat sample state (hiha)
+    runs-on: [self-hosted, hiha, nodus-guard]
+    timeout-minutes: 5
+    steps:
+      - name: Services
+        run: systemctl --user --no-pager status nodus-guard-survey nodus-guard-capture 2>&1 | grep -E '●|Active:' || true
+      - name: Survey ranking (40 busiest geohashes)
+        run: |
+          f="$HOME/nodus-guard-data/bitchat-survey.json"
+          if [ ! -f "$f" ]; then echo "no survey yet"; exit 0; fi
+          python3 - "$f" <<'PY'
+          import json, sys, time
+          r = json.load(open(sys.argv[1]))
+          print(f"from {time.ctime(r['since'])} to {time.ctime(r['until'])}, {r['relays']} relays, {len(r['geohashes'])} geohashes")
+          print("geohash   level    lat     lon  writers present messages teleport hours")
+          for g in r["geohashes"][:40]:
+              print(f"{g['geohash']:<9} {g['level']:>5} {g['lat']:>6} {g['lon']:>7} {g['writers']:>8} {g['present']:>7} {g['messages']:>8} {g['teleport_messages']:>8} {g['active_hours']:>5}")
+          PY
+      - name: Messages kept (per geohash and day)
+        run: |
+          d="$HOME/nodus-guard-data/bitchat"
+          if [ ! -d "$d" ]; then echo "no sample yet"; exit 0; fi
+          cat "$HOME/nodus-guard-data/geohashes" 2>/dev/null || true
+          find "$d" -name '*.jsonl' -printf '%P ' -exec sh -c 'wc -l < "$1"' _ {} \; | sort
