@@ -1,0 +1,88 @@
+# SPDX-FileCopyrightText: 2026 William VITAL, FR (wvmscs)
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# What every durable tool must document in its tool sheet (docs/tools/<tool>.md).
+# Read at run time by `cargo xtask tools` (run in T0 by a test of xtask) and by the
+# Claude Code agent `tool-quality` (.claude/agents/tool-quality.md). Change the criteria
+# here: no Rust text to edit.
+#
+# Durable tool: a program or a script meant to be used over time (a binary of the
+# workspace, an xtask command, a script under scripts/). Throwaway script: under a
+# directory named in `throwaway_dirs`, or listed as `[[throwaway]]` in registry.toml with
+# a reason and an end date; after that date T0 fails until it is deleted or documented.
+
+# Where durable tools are found: paths from the repository root, `*` inside one segment.
+discover = [
+    "crates/*/src/main.rs",
+    "crates/*/src/bin/*.rs",
+    "xtask/src/main.rs",
+    "probe/src/main.rs",
+    "scripts/*",
+]
+
+# A file with one of these directories in its path is throwaway, never checked.
+throwaway_dirs = ["scratch"]
+
+# Words a section must hold at least (about one real sentence).
+min_words = 15
+
+# A section may say that the attribute does not apply, with the reason:
+# "Not applicable: <reason>".
+not_applicable = "Not applicable:"
+min_reason_words = 4
+
+# Attributes a sheet must hold at least. The `required` ones always count.
+minimum = 6
+
+# The attributes. `heading`: the exact `## ` heading in the sheet (English, the
+# repository language). `question`: what the section answers; the agent reads it.
+
+[[attribute]]
+id = "inputs"
+heading = "Inputs"
+title_fr = "Algorithme de détermination des entrées"
+question = """How does the tool choose what it reads or listens to: sources, relays, \
+channels, files, arguments, settings? By which rule, and who can change it?"""
+required = true
+
+[[attribute]]
+id = "data"
+heading = "Data kept"
+title_fr = "Données conservées et fréquence de mise à jour"
+question = """What does the tool write and keep (files, database tables, caches), where, \
+and how often is each one updated? Say "nothing" explicitly when it keeps nothing."""
+required = true
+
+[[attribute]]
+id = "metrics"
+heading = "Metrics"
+title_fr = "Métriques exposées"
+question = """Which metrics does it expose (name, unit, where: OpenMetrics endpoint, \
+OTLP, log lines, a status command)? What tells the operator that it works?"""
+required = true
+
+[[attribute]]
+id = "manual"
+heading = "Manual"
+title_fr = "Manuel disponible"
+question = """Where is the manual (links to the README, docs, `--help`)? How to install, \
+start, stop and check the tool."""
+required = true
+
+[[attribute]]
+id = "data-management"
+heading = "Data management"
+title_fr = "Exploitation des données (rétention, purges, dédoublonnage et compactage, formats)"
+question = """Retention time of each kind of data, how and when it is purged, \
+deduplication and compaction, file formats and their versions. Say what grows without \
+limit."""
+required = true
+
+[[attribute]]
+id = "recommendations"
+heading = "Recommendations and estimates"
+title_fr = "Recommandations d'utilisation et estimations (disque, réseau, processeur, mémoire)"
+question = """How to use it well, and estimates with units and their basis (measured \
+or computed, on which machine): disk volume per day or per item, network load, \
+processor load, memory."""
+required = true
