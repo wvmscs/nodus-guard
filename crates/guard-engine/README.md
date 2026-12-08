@@ -30,7 +30,7 @@ The screening cascade of nodus-guard.
   `correct.txt`. Language codes are ISO 639-1 (a region such as `pt-BR` is dropped). The
   doubts of a correction are placed in the corrected text, in characters; a passage the
   model did not copy exactly covers the whole text, so the doubt is still shown. Texts
-  of 8,000 characters at most. A translation into the language of the text makes no call.
+  of 8,000 characters at most. Without `from`, the language is asked first (a separate call); a translation into the language of the text makes no further call.
 - `media_of`: the kind of part a media type is.
 
 A file is read into memory (path or base64, 16 MiB at most) only when a detector checks

@@ -106,8 +106,9 @@ JSON schemas of `schema/` (checked by a test of `guard-wire`).
   (estimated from the model trials, not a load test; load tests come at milestone J4).
   An image with Gemma 4 on hiha: about 4 to 6 s, 13 s for the first one (the model
   loads); text and image models together need both in GPU memory.
-- Language, translation, correction: one call to the text model each (none for a
-  translation into the language of the text), texts of 8,000 characters at most.
+- Language, translation, correction: one call to the text model each; a translation
+  without `from` makes two (the language first, as small models often give the target
+  as the source), none when the text is already in the target language, texts of 8,000 characters at most.
   Network (computed): the prompt (about 1 KB) plus the text, and back an answer about as
   long as the text: up to about 25 KB each way for 8,000 Latin characters, about 50 KB
   in Arabic or Cyrillic (2 bytes a character). Memory (computed): the request is read
