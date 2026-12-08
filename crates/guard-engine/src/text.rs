@@ -476,12 +476,24 @@ mod tests {
             ("I has a dog and he are very funny.", "I have a dog"),
             ("Ca va ? On ce voit demain a la récré.", "se voit"),
         ] {
+            let mut two_forms_without_doubt = false;
             let r = timed(text, &mut || {
-                t.correct(&correct(text))
-                    .map(|a| format!("{} {:?}", a.text, a.doubts))
+                t.correct(&correct(text)).map(|a| {
+                    // Two forms ("allé(e)") are accepted only inside a doubt.
+                    let chars: Vec<char> = a.text.chars().collect();
+                    for (i, c) in chars.iter().enumerate() {
+                        let in_doubt = a
+                            .doubts
+                            .iter()
+                            .any(|d| (d.start as usize..d.end as usize).contains(&i));
+                        if (*c == '(' || *c == '/') && !in_doubt {
+                            two_forms_without_doubt = true;
+                        }
+                    }
+                    format!("{} {:?}", a.text, a.doubts)
+                })
             });
-            // One form only, without the marks.
-            if !r.is_ok_and(|a| a.contains(must) && !a.contains("(e)") && !a.contains("<<<")) {
+            if two_forms_without_doubt || !r.is_ok_and(|a| a.contains(must) && !a.contains("<<<")) {
                 wrong.push(text.to_string());
             }
         }
