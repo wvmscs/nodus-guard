@@ -17,7 +17,7 @@
 use std::collections::BTreeMap;
 use std::time::Instant;
 
-use guard_wire::v2::{self, Finding, Media, ScreenAnswer, ScreenRequest, Status};
+use guard_wire::v2::{self, Finding, Media, MediaRef, ScreenAnswer, ScreenRequest, Source, Status};
 use guard_wire::{Category, Grade};
 
 pub mod llm;
@@ -32,6 +32,39 @@ pub struct Part<'a> {
     pub text: &'a str,
     /// Earlier messages of the conversation (text parts, `harassment` only).
     pub context: &'a [String],
+    /// The file's bytes, for an image, sound or video part; empty for a text part.
+    pub data: &'a [u8],
+    /// The file's media type (`image/jpeg`…); empty for a text part.
+    pub mime: &'a str,
+}
+
+/// Largest file read, in bytes (the largest file of B2).
+pub const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
+
+/// Reads the file of a request into memory, never anywhere else.
+fn read_file(media: &MediaRef) -> Result<Vec<u8>, String> {
+    let data = match &media.source {
+        Source::Path(path) => {
+            let size = std::fs::metadata(path)
+                .map_err(|e| format!("file: {e}"))?
+                .len();
+            if size > MAX_FILE_BYTES {
+                return Err(format!("file: {size} bytes, more than {MAX_FILE_BYTES}"));
+            }
+            std::fs::read(path).map_err(|e| format!("file: {e}"))?
+        }
+        Source::Data(b64) => {
+            use base64::Engine;
+            base64::engine::general_purpose::STANDARD
+                .decode(b64)
+                .map_err(|_| "file: bad base64".to_string())?
+        }
+        Source::Blossom(_) => return Err("file: Blossom is not read yet".into()),
+    };
+    if data.is_empty() {
+        return Err("file: empty".into());
+    }
+    Ok(data)
 }
 
 /// One detector of the cascade.
@@ -107,48 +140,44 @@ impl Cascade {
             .collect()
     }
 
-    /// Screens a request (already validated). A file is not opened yet: no detector
-    /// reads files, so its categories stay unchecked.
+    /// Screens a request (already validated): its text, and its file when there is one.
+    /// The file is read into memory only when a detector checks its kind.
     pub fn screen(&self, req: &ScreenRequest) -> ScreenAnswer {
         let start = Instant::now();
+        let mut found: BTreeMap<Category, Finding> = BTreeMap::new();
+        let mut names: Vec<&str> = Vec::new();
+
         let text = Part {
             media: Media::Text,
             text: &req.text,
             context: &req.context,
+            data: &[],
+            mime: "",
         };
-        let file_media = req.media.as_ref().map(|m| media_of(&m.mime));
+        let text_checked = self.run(&text, &req.categories, &mut found, &mut names);
 
-        let mut found: BTreeMap<Category, Finding> = BTreeMap::new();
-        let mut text_checked: Vec<Category> = Vec::new();
-        let mut names: Vec<&str> = Vec::new();
-        for d in &self.detectors {
-            let wanted: Vec<Category> = req
-                .categories
-                .iter()
-                .copied()
-                .filter(|c| d.covers(Media::Text).contains(c))
-                .collect();
-            if wanted.is_empty() {
-                continue;
+        // The file: checked only for the categories a detector checked on it.
+        let file_checked: Option<Vec<Category>> = req.media.as_ref().map(|m| {
+            match media_of(&m.mime) {
+                Some(kind) if kind != Media::Text && !self.categories(kind).is_empty() => {
+                    match read_file(m) {
+                        Ok(data) => {
+                            let part = Part {
+                                media: kind,
+                                text: &req.text,
+                                context: &[],
+                                data: &data,
+                                mime: &m.mime,
+                            };
+                            self.run(&part, &req.categories, &mut found, &mut names)
+                        }
+                        // The reason is not the content: nothing checked on the file.
+                        Err(_) => Vec::new(),
+                    }
+                }
+                _ => Vec::new(),
             }
-            // An error leaves its categories unchecked; the reason is not the content.
-            let Ok(findings) = d.detect(&text, &wanted) else {
-                continue;
-            };
-            text_checked.extend(&wanted);
-            if !findings.is_empty() && !names.contains(&d.name()) {
-                names.push(d.name());
-            }
-            for f in findings
-                .into_iter()
-                .filter(|f| wanted.contains(&f.category))
-            {
-                found
-                    .entry(f.category)
-                    .and_modify(|old| *old = stronger(*old, f))
-                    .or_insert(f);
-            }
-        }
+        });
 
         let unchecked: Vec<Category> = req
             .categories
@@ -156,8 +185,7 @@ impl Cascade {
             .copied()
             .filter(|c| {
                 let text_ok = text_checked.contains(c);
-                // A file of an unknown kind, or any file for now, is not checked.
-                let file_ok = file_media.is_none();
+                let file_ok = file_checked.as_ref().is_none_or(|f| f.contains(c));
                 !(text_ok && file_ok)
             })
             .collect();
@@ -174,6 +202,45 @@ impl Cascade {
             reason: None,
             retry_after_s: None,
         }
+    }
+
+    /// Runs the detectors of a part; returns the categories checked on it.
+    fn run<'s>(
+        &'s self,
+        part: &Part<'_>,
+        asked: &[Category],
+        found: &mut BTreeMap<Category, Finding>,
+        names: &mut Vec<&'s str>,
+    ) -> Vec<Category> {
+        let mut checked = Vec::new();
+        for d in &self.detectors {
+            let wanted: Vec<Category> = asked
+                .iter()
+                .copied()
+                .filter(|c| d.covers(part.media).contains(c))
+                .collect();
+            if wanted.is_empty() {
+                continue;
+            }
+            // An error leaves its categories unchecked; the reason is not the content.
+            let Ok(findings) = d.detect(part, &wanted) else {
+                continue;
+            };
+            checked.extend(&wanted);
+            if !findings.is_empty() && !names.contains(&d.name()) {
+                names.push(d.name());
+            }
+            for f in findings
+                .into_iter()
+                .filter(|f| wanted.contains(&f.category))
+            {
+                found
+                    .entry(f.category)
+                    .and_modify(|old| *old = stronger(*old, f))
+                    .or_insert(f);
+            }
+        }
+        checked
     }
 }
 
@@ -292,6 +359,70 @@ mod tests {
         let a = c.screen(&request(&[Category::Hate], "x"));
         assert_eq!(a.unchecked, [Category::Hate]);
         assert!(a.findings.is_empty());
+    }
+
+    /// Checks every category of a text (finds nothing) and of an image (nudity when
+    /// the file starts with "nu").
+    struct Eye;
+    impl Detector for Eye {
+        fn name(&self) -> &str {
+            "eye"
+        }
+        fn covers(&self, media: Media) -> &[Category] {
+            match media {
+                Media::Text | Media::Image => &Category::ALL,
+                _ => &[],
+            }
+        }
+        fn detect(&self, part: &Part<'_>, _: &[Category]) -> Result<Vec<Finding>, String> {
+            if part.media == Media::Text {
+                return Ok(Vec::new());
+            }
+            assert_eq!(part.mime, "image/png");
+            Ok(if part.data.starts_with(b"nu") {
+                vec![Finding {
+                    category: Category::Nudity,
+                    grade: Grade::Explicit,
+                    score: None,
+                }]
+            } else {
+                Vec::new()
+            })
+        }
+    }
+
+    fn with_file(source: Source) -> ScreenRequest {
+        let mut r = request(&[Category::Nudity, Category::PersonalData], "a.png");
+        r.media = Some(MediaRef {
+            mime: "image/png".into(),
+            size: 2,
+            sha256: String::new(),
+            source,
+        });
+        r
+    }
+
+    #[test]
+    fn an_image_is_read_and_checked() {
+        let c = Cascade::new(vec![Box::new(PersonalRules), Box::new(Eye)]);
+        let a = c.screen(&with_file(Source::Data("bnU=".into()))); // "nu"
+        assert!(a.unchecked.is_empty(), "{:?}", a.unchecked);
+        assert_eq!(a.findings[0].category, Category::Nudity);
+        assert_eq!(a.model.as_deref(), Some("eye"));
+
+        let path = std::env::temp_dir().join(format!("nodus-guard-{}.png", std::process::id()));
+        std::fs::write(&path, b"ok").unwrap();
+        let a = c.screen(&with_file(Source::Path(path.display().to_string())));
+        std::fs::remove_file(&path).unwrap();
+        assert!(a.unchecked.is_empty() && a.findings.is_empty());
+
+        // Unreadable: nothing checked on the file.
+        let a = c.screen(&with_file(Source::Path("/no/such/file.png".into())));
+        assert_eq!(a.unchecked, [Category::Nudity, Category::PersonalData]);
+        // A sound: no detector reads it.
+        let mut r = with_file(Source::Data("bnU=".into()));
+        r.media.as_mut().unwrap().mime = "audio/ogg".into();
+        assert_eq!(c.screen(&r).unchecked.len(), 2);
     }
 
     #[test]
