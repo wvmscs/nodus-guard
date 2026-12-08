@@ -6,12 +6,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
 # nodus-guard: tool sheet
 
 The content screening program of B2: a node starts it once per content (`screen`,
-transport T1) and reads its findings. Criteria: [`criteria.toml`](criteria.toml).
+transport T1) and reads its findings. `language`, `translate` and `correct` work the same
+way, one version 2 request per process, with the text model. Criteria: [`criteria.toml`](criteria.toml).
 
 ## Inputs
 
 - The content: one request on standard input, sent by the B2 node (message of
-  `guard-wire`, version 1). The node decides which contents it sends, by its own setting
+  `guard-wire`: version 1 for `screen`, version 2 for `language`, `translate`,
+  `correct`; another version is refused with the reason `version`). The node decides which contents it sends, by its own setting
   (`{"kind": "command", …}`); nodus-guard listens to nothing else.
 - The settings, on the command line, set by the operator in the node's setting:
   `--model-url` and `--model` (the text model, behind an OpenAI-compatible server),
@@ -19,7 +21,9 @@ transport T1) and reads its findings. Criteria: [`criteria.toml`](criteria.toml)
   `policy/text.txt` built in), `--no-think`, `--remote` (allows a server outside this
   machine), `--vision-model` (a vision model on the same server, for images) and
   `--image-policy` (default `policy/image.txt` built in; without `--vision-model` it is
-  ignored).
+  ignored), `--language-prompt`, `--translate-prompt`, `--correct-prompt` (defaults
+  `policy/language.txt`, `translate.txt`, `correct.txt` built in) and `--languages` (the
+  languages listed in the capabilities, default `fr,en,de,es,it,pt,ar`).
 - The file of a content (image): the path given by the node in the request (`file`,
   `mime`). It is read only when a vision model is set and its media type is `image/…`,
   at most 16 MiB, into memory; sound and video are not read.
@@ -68,6 +72,9 @@ JSON schemas of `schema/` (checked by a test of `guard-wire`).
   (estimated from the model trials, not a load test; load tests come at milestone J4).
   An image with Gemma 4 on hiha: about 4 to 6 s, 13 s for the first one (the model
   loads); text and image models together need both in GPU memory.
+- Language, translation, correction: one call to the text model each, texts of 8,000
+  characters at most; a translation's answer is about as long as the text, so allow
+  more time for long texts (`--model-timeout-s`).
 - Images: use `--vision-model gemma4` (the best of six models tried on hiha). The text
   call and the image call run one after the other, each within `--model-timeout-s`: set
   the node's `timeout_s` to at least twice `--model-timeout-s` (60 s with the default).
