@@ -8,6 +8,9 @@
 //!   otherwise it fails, so the node keeps the content hidden ("not analysed"). Never
 //!   "nothing found" by default. Checked today, in a text: personal data without a model;
 //!   with `--model-url` and `--model`, the ten categories by a text model.
+//! - `nodus-guard language`, `translate`, `correct`: language, translation and
+//!   correction of a text (version 2 messages, one per program, like T1), by the text
+//!   model.
 //! - `nodus-guard capabilities`: what the service can do (version 2).
 //! - `nodus-guard schema <dir>`: writes the JSON schema of every message.
 
@@ -19,6 +22,7 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use guard_engine::llm::{LlmConfig, PolicyLlm, DEFAULT_POLICY, IMAGE_POLICY};
+use guard_engine::text::{Prompts, TextTools};
 use guard_engine::{Cascade, Detector, PersonalRules};
 use guard_wire::v2::{self, Capabilities, Function, Media, Model, ScreenRequest};
 use guard_wire::{schemas, v1};
@@ -71,12 +75,38 @@ struct ModelArgs {
     /// Allows a server outside this machine: the content then leaves it.
     #[arg(long, global = true)]
     remote: bool,
+    /// The prompt of `language` (default: the one built in, `policy/language.txt`).
+    #[arg(long, global = true, value_name = "FILE")]
+    language_prompt: Option<PathBuf>,
+    /// The prompt of `translate` (default: `policy/translate.txt`).
+    #[arg(long, global = true, value_name = "FILE")]
+    translate_prompt: Option<PathBuf>,
+    /// The prompt of `correct` (default: `policy/correct.txt`).
+    #[arg(long, global = true, value_name = "FILE")]
+    correct_prompt: Option<PathBuf>,
+    /// The languages listed in the capabilities: those tried with the model (ISO 639-1
+    /// codes). The functions take other languages too, less surely.
+    #[arg(
+        long,
+        global = true,
+        value_delimiter = ',',
+        default_value = "fr,en,de,es,it,pt,ar"
+    )]
+    languages: Vec<String>,
 }
 
 #[derive(Subcommand)]
 enum Command {
     /// Transport T1: one request (version 1) on standard input, one answer on output.
     Screen,
+    /// The language of a text: a request (version 2) on standard input, the answer on
+    /// output.
+    Language,
+    /// A text translated into another language (version 2).
+    Translate,
+    /// A text with its mistakes corrected, and the passages the model is not sure of
+    /// (version 2).
+    Correct,
     /// Prints the capabilities (version 2) in JSON.
     Capabilities,
     /// Writes the JSON schema of every message into a directory.
@@ -86,11 +116,18 @@ enum Command {
     },
 }
 
-/// The cascade the settings ask for, and whether content leaves the machine.
-fn cascade(args: &ModelArgs) -> Result<(Cascade, Vec<Model>, bool)> {
-    let mut detectors: Vec<Box<dyn Detector>> = vec![Box::new(PersonalRules)];
-    let (Some(url), Some(model)) = (&args.model_url, &args.model) else {
-        return Ok((Cascade::new(detectors), Vec::new(), false));
+/// A prompt or policy file of the operator, or the one built in.
+fn read(file: &Option<PathBuf>, default: &str) -> Result<String> {
+    match file {
+        Some(f) => std::fs::read_to_string(f).with_context(|| f.display().to_string()),
+        None => Ok(default.into()),
+    }
+}
+
+/// How to reach the model server, when one is set; and whether it is on another machine.
+fn server(args: &ModelArgs) -> Result<Option<(String, Option<String>, bool)>> {
+    let Some(url) = &args.model_url else {
+        return Ok(None);
     };
     let remote = !is_local(url)?;
     if remote && !args.remote {
@@ -102,11 +139,37 @@ fn cascade(args: &ModelArgs) -> Result<(Cascade, Vec<Model>, bool)> {
         Some(var) => Some(std::env::var(var).with_context(|| format!("variable {var}"))?),
         None => None,
     };
-    let read = |file: &Option<PathBuf>, default: &str| -> Result<String> {
-        match file {
-            Some(f) => std::fs::read_to_string(f).with_context(|| f.display().to_string()),
-            None => Ok(default.into()),
-        }
+    Ok(Some((url.clone(), api_key, remote)))
+}
+
+/// Language, translation and correction, with the text model.
+fn text_tools(args: &ModelArgs) -> Result<TextTools> {
+    let (Some((url, api_key, _)), Some(model)) = (server(args)?, &args.model) else {
+        anyhow::bail!("these functions need a text model: --model-url and --model");
+    };
+    let llm = PolicyLlm::new(LlmConfig {
+        url,
+        model: model.clone(),
+        api_key,
+        timeout: Duration::from_secs(args.model_timeout_s),
+        think: !args.no_think,
+        policy: String::new(),
+        media: Media::Text,
+    });
+    let d = Prompts::default();
+    let prompts = Prompts {
+        language: read(&args.language_prompt, &d.language)?,
+        translate: read(&args.translate_prompt, &d.translate)?,
+        correct: read(&args.correct_prompt, &d.correct)?,
+    };
+    Ok(TextTools::new(llm, prompts))
+}
+
+/// The cascade the settings ask for, and whether content leaves the machine.
+fn cascade(args: &ModelArgs) -> Result<(Cascade, Vec<Model>, bool)> {
+    let mut detectors: Vec<Box<dyn Detector>> = vec![Box::new(PersonalRules)];
+    let (Some((url, api_key, remote)), Some(model)) = (server(args)?, &args.model) else {
+        return Ok((Cascade::new(detectors), Vec::new(), false));
     };
     let config = |model: &String, media: Media, policy: String| LlmConfig {
         url: url.clone(),
@@ -155,7 +218,14 @@ fn is_local(url: &str) -> Result<bool> {
 
 /// What this build can do. A category is listed when it is checked on a text; the
 /// answer of each request still says what was not checked (a file, for now).
-fn capabilities(cascade: &Cascade, models: Vec<Model>, remote: bool) -> Capabilities {
+fn capabilities(
+    cascade: &Cascade,
+    models: Vec<Model>,
+    remote: bool,
+    languages: &[String],
+) -> Capabilities {
+    // The text model does language, translation and correction too.
+    let text_model = models.iter().any(|m| m.media.contains(&Media::Text));
     let categories = cascade.categories(Media::Text);
     let screens = !categories.is_empty();
     let mut media = Vec::new();
@@ -177,12 +247,20 @@ fn capabilities(cascade: &Cascade, models: Vec<Model>, remote: bool) -> Capabili
             0
         },
         media,
-        languages: Vec::new(),
-        functions: if screens {
-            vec![Function::Screen]
+        languages: if text_model {
+            languages.to_vec()
         } else {
             Vec::new()
         },
+        functions: [
+            (screens, Function::Screen),
+            (text_model, Function::Language),
+            (text_model, Function::Translate),
+            (text_model, Function::Correct),
+        ]
+        .into_iter()
+        .filter_map(|(on, f)| on.then_some(f))
+        .collect(),
         remote,
     }
 }
@@ -193,6 +271,89 @@ fn screen(cascade: &Cascade, input: &[u8]) -> Result<v1::Answer, String> {
     let answer = cascade.screen(&ScreenRequest::from_v1("t1", &request));
     // Version 1 cannot say "not checked": failing keeps the content hidden.
     answer.to_v1().map_err(|e| format!("not analysed: {e:?}"))
+}
+
+/// A version 2 request of language, translation or correction. The text is read, never
+/// written anywhere.
+fn text_function<R, A>(input: &[u8], f: impl FnOnce(&R) -> Result<A, String>) -> Result<A, String>
+where
+    R: serde::de::DeserializeOwned + Versioned,
+{
+    // Only the kind and the place of the error: serde_json's message may quote the text.
+    let request: R = serde_json::from_slice(input).map_err(|e| {
+        format!(
+            "request: {:?} error at line {} column {}",
+            e.classify(),
+            e.line(),
+            e.column()
+        )
+    })?;
+    if request.version() != v2::VERSION {
+        return Err("version".into());
+    }
+    f(&request)
+}
+
+/// The version field of a request.
+trait Versioned {
+    fn version(&self) -> u32;
+}
+
+impl Versioned for v2::LanguageRequest {
+    fn version(&self) -> u32 {
+        self.version
+    }
+}
+
+impl Versioned for v2::TranslateRequest {
+    fn version(&self) -> u32 {
+        self.version
+    }
+}
+
+impl Versioned for v2::CorrectRequest {
+    fn version(&self) -> u32 {
+        self.version
+    }
+}
+
+/// Writes an answer, or the reason of a failure (exit code 2).
+fn answer<A: serde::Serialize>(a: Result<A, String>) -> Result<ExitCode> {
+    match a {
+        Ok(a) => {
+            let mut out = std::io::stdout().lock();
+            serde_json::to_writer(&mut out, &a)?;
+            out.write_all(b"\n")?;
+            Ok(ExitCode::SUCCESS)
+        }
+        // The reason, never the content.
+        Err(reason) => {
+            eprintln!("nodus-guard: {reason}");
+            Ok(ExitCode::from(2))
+        }
+    }
+}
+
+fn stdin() -> Result<Vec<u8>> {
+    let mut input = Vec::new();
+    std::io::stdin().read_to_end(&mut input)?;
+    Ok(input)
+}
+
+/// The largest request of language, translation or correction: 8,000 characters, even
+/// written as JSON escapes (`\uXXXX`, 6 bytes each), fit with room to spare.
+const MAX_TEXT_REQUEST: u64 = 256 * 1024;
+
+/// A request of language, translation or correction; a larger one is refused unread.
+fn text_stdin() -> Result<Vec<u8>> {
+    let mut input = Vec::new();
+    std::io::stdin()
+        .take(MAX_TEXT_REQUEST + 1)
+        .read_to_end(&mut input)?;
+    if input.len() as u64 > MAX_TEXT_REQUEST {
+        anyhow::bail!("request: more than {MAX_TEXT_REQUEST} bytes");
+    }
+    Ok(input)
 }
 
 fn main() -> ExitCode {
@@ -210,28 +371,24 @@ fn run() -> Result<ExitCode> {
     match cli.command {
         Command::Screen => {
             let (cascade, _, _) = cascade(&cli.model)?;
-            let mut input = Vec::new();
-            std::io::stdin().read_to_end(&mut input)?;
-            match screen(&cascade, &input) {
-                Ok(answer) => {
-                    let mut out = std::io::stdout().lock();
-                    serde_json::to_writer(&mut out, &answer)?;
-                    out.write_all(b"\n")?;
-                    Ok(ExitCode::SUCCESS)
-                }
-                // The reason, never the content.
-                Err(reason) => {
-                    eprintln!("nodus-guard: {reason}");
-                    Ok(ExitCode::from(2))
-                }
-            }
+            answer(screen(&cascade, &stdin()?))
+        }
+        Command::Language => {
+            let t = text_tools(&cli.model)?;
+            answer(text_function(&text_stdin()?, |r| t.language(r)))
+        }
+        Command::Translate => {
+            let t = text_tools(&cli.model)?;
+            answer(text_function(&text_stdin()?, |r| t.translate(r)))
+        }
+        Command::Correct => {
+            let t = text_tools(&cli.model)?;
+            answer(text_function(&text_stdin()?, |r| t.correct(r)))
         }
         Command::Capabilities => {
             let (cascade, model, remote) = cascade(&cli.model)?;
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&capabilities(&cascade, model, remote))?
-            );
+            let caps = capabilities(&cascade, model, remote, &cli.model.languages);
+            println!("{}", serde_json::to_string_pretty(&caps)?);
             Ok(ExitCode::SUCCESS)
         }
         Command::Schema { dir } => {
@@ -254,12 +411,12 @@ mod tests {
 
     #[test]
     fn capabilities_list_what_is_checked() {
-        let c = capabilities(&Cascade::standard(), Vec::new(), false);
+        let c = capabilities(&Cascade::standard(), Vec::new(), false, &[]);
         assert_eq!(c.service, "nodus-guard");
         assert_eq!(c.categories, [Category::PersonalData]);
         assert_eq!(c.media, [Media::Text]);
         assert!(!c.remote);
-        let none = capabilities(&Cascade::new(Vec::new()), Vec::new(), false);
+        let none = capabilities(&Cascade::new(Vec::new()), Vec::new(), false, &[]);
         assert!(none.categories.is_empty() && none.functions.is_empty());
     }
 
@@ -274,14 +431,28 @@ mod tests {
             vision_model: Some("v".into()),
             image_policy: None,
             remote,
+            language_prompt: None,
+            translate_prompt: None,
+            correct_prompt: None,
+            languages: vec!["fr".into()],
         }
     }
 
     #[test]
     fn a_model_checks_the_ten_categories() {
         let (c, model, remote) = cascade(&args("http://127.0.0.1:11434/v1", false)).unwrap();
-        let caps = capabilities(&c, model, remote);
+        let caps = capabilities(&c, model, remote, &["fr".into()]);
         assert_eq!(caps.categories, Category::ALL);
+        assert_eq!(caps.languages, ["fr"]);
+        assert_eq!(
+            caps.functions,
+            [
+                Function::Screen,
+                Function::Language,
+                Function::Translate,
+                Function::Correct
+            ]
+        );
         assert_eq!(caps.models[0].name, "m");
         assert_eq!(caps.models[1].name, "v");
         assert_eq!(caps.media, [Media::Text, Media::Image]);
@@ -301,8 +472,28 @@ mod tests {
         let far = "https://api.example.org/v1";
         assert!(cascade(&args(far, false)).is_err());
         let (c, model, remote) = cascade(&args(far, true)).unwrap();
-        assert!(capabilities(&c, model, remote).remote);
+        assert!(capabilities(&c, model, remote, &[]).remote);
         assert!(is_local("not a url").is_err());
+    }
+
+    #[test]
+    fn text_functions_need_a_model_and_version_2() {
+        let mut a = args("http://127.0.0.1:1/v1", false);
+        assert!(text_tools(&a).is_ok());
+        a.model_url = None;
+        assert!(text_tools(&a).is_err());
+        let t = text_tools(&args("http://127.0.0.1:1/v1", false)).unwrap();
+        let v1 = br#"{"version":1,"id":"a","text":"bonjour"}"#;
+        assert_eq!(text_function(v1, |r| t.language(r)).unwrap_err(), "version");
+        let bad = br#"{"version":2,"id":"a","text":"secret","to":5}"#;
+        let e = text_function(bad, |r| t.translate(r)).unwrap_err();
+        assert!(e.starts_with("request:") && !e.contains("secret"), "{e}");
+        // Same language: no call to the (absent) server.
+        let same = br#"{"version":2,"id":"a","text":"salut","from":"fr","to":"fr"}"#;
+        assert_eq!(
+            text_function(same, |r| t.translate(r)).unwrap().text,
+            "salut"
+        );
     }
 
     #[test]

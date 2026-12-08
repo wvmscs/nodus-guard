@@ -50,6 +50,19 @@ The answer gives the categories found, with their grade:
 An empty list: nothing found in the categories asked for. If the model does not answer,
 or answers badly, the program fails (code 2): the node keeps the content hidden.
 
+Language, translation and correction, with the same model (version 2 messages):
+
+```sh
+M="--model-url http://127.0.0.1:11434/v1 --model qwen3.5 --no-think"
+echo '{"version":2,"id":"1","text":"Vamos jogar futebol no sábado?"}' | nodus-guard language $M
+echo '{"version":2,"id":"2","text":"Vamos jogar futebol no sábado?","to":"fr"}' | nodus-guard translate $M
+echo '{"version":2,"id":"3","text":"Je sui allé o cinéma."}' | nodus-guard correct $M
+```
+
+Answers: `{"id":"1","lang":"pt","score":…}`, `{"id":"2","text":"…","from":"pt"}`,
+`{"id":"3","text":"Je suis allé au cinéma.","doubts":[]}`. `doubts`: the passages the
+model is not sure of (characters `start` to `end` of the corrected text).
+
 ## 4. Connect a B2 node
 
 In the node's setting (transport T1, B2 PR 193):
@@ -75,6 +88,8 @@ In the node's setting (transport T1, B2 PR 193):
 | `--policy` | A file with the written policy given to the model (default: `policy/text.txt` of the repository, built in). Edit a copy and give it here: no new build. |
 | `--vision-model` | A vision model on the same server, for images (`gemma4`). Without it, images stay hidden. |
 | `--image-policy` | The written policy for images (default: `policy/image.txt`). |
+| `--language-prompt`, `--translate-prompt`, `--correct-prompt` | Prompts of `language`, `translate`, `correct` (default: `policy/language.txt`, `translate.txt`, `correct.txt`). |
+| `--languages` | Languages listed in the capabilities (default: `fr,en,de,es,it,pt,ar`, tried on hiha). Other languages work too, less surely. |
 | `--remote` | Needed when the server is not on this machine: the content then leaves it, and the capabilities say `"remote": true`. |
 
 Without `--model-url` and `--model`, only personal data is checked (without a model).

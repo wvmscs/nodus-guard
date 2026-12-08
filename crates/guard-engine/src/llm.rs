@@ -61,6 +61,31 @@ impl PolicyLlm {
         PolicyLlm { config, agent }
     }
 
+    /// The model's name on its server.
+    pub fn model(&self) -> &str {
+        &self.config.model
+    }
+
+    /// One question: a system prompt and a user message (text, or an array of parts).
+    /// The answer is asked as a JSON object, at temperature 0.
+    pub fn chat(&self, system: &str, user: Value) -> Result<String, String> {
+        let mut body = json!({
+            "model": self.config.model,
+            "temperature": 0,
+            "response_format": {"type": "json_object"},
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": user},
+            ],
+        });
+        if !self.config.think {
+            body["think"] = json!(false);
+            body["reasoning_effort"] = json!("none");
+            body["chat_template_kwargs"] = json!({"enable_thinking": false});
+        }
+        self.ask(&body)
+    }
+
     fn ask(&self, body: &Value) -> Result<String, String> {
         let url = format!("{}/chat/completions", self.config.url.trim_end_matches('/'));
         let mut req = self.agent.post(&url);
@@ -98,25 +123,12 @@ impl Detector for PolicyLlm {
     }
 
     fn detect(&self, part: &Part<'_>, wanted: &[Category]) -> Result<Vec<Finding>, String> {
-        let mut body = json!({
-            "model": self.config.model,
-            "temperature": 0,
-            "response_format": {"type": "json_object"},
-            "messages": [
-                {"role": "system", "content": policy(&self.config.policy, wanted)?},
-                {"role": "user", "content": if part.media == Media::Text {
-                    json!(content(part, wanted))
-                } else {
-                    image_content(part)
-                }},
-            ],
-        });
-        if !self.config.think {
-            body["think"] = json!(false);
-            body["reasoning_effort"] = json!("none");
-            body["chat_template_kwargs"] = json!({"enable_thinking": false});
-        }
-        let answer = self.ask(&body)?;
+        let user = if part.media == Media::Text {
+            json!(content(part, wanted))
+        } else {
+            image_content(part)
+        };
+        let answer = self.chat(&policy(&self.config.policy, wanted)?, user)?;
         read_answer(&answer, wanted)
     }
 }

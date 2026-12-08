@@ -50,6 +50,19 @@ La réponse donne les catégories trouvées, avec leur degré :
 Liste vide : rien trouvé dans les catégories demandées. Si le modèle ne répond pas, ou
 répond mal, le programme échoue (code 2) : le nœud garde le contenu caché.
 
+Langue, traduction et correction, avec le même modèle (messages de la version 2) :
+
+```sh
+M="--model-url http://127.0.0.1:11434/v1 --model qwen3.5 --no-think"
+echo '{"version":2,"id":"1","text":"Vamos jogar futebol no sábado?"}' | nodus-guard language $M
+echo '{"version":2,"id":"2","text":"Vamos jogar futebol no sábado?","to":"fr"}' | nodus-guard translate $M
+echo '{"version":2,"id":"3","text":"Je sui allé o cinéma."}' | nodus-guard correct $M
+```
+
+Réponses : `{"id":"1","lang":"pt","score":…}`, `{"id":"2","text":"…","from":"pt"}`,
+`{"id":"3","text":"Je suis allé au cinéma.","doubts":[]}`. `doubts` : les passages où le
+modèle n'est pas sûr (caractères `start` à `end` du texte corrigé).
+
 ## 4. Brancher un nœud B2
 
 Dans le réglage du nœud (transport T1, PR 193 de B2) :
@@ -75,6 +88,8 @@ Dans le réglage du nœud (transport T1, PR 193 de B2) :
 | `--policy` | Un fichier avec la consigne écrite donnée au modèle (par défaut : `policy/text.txt` du dépôt, intégré au programme). Modifiez une copie et donnez-la ici : pas de nouvelle compilation. |
 | `--vision-model` | Modèle de vision sur le même serveur, pour les images (`gemma4`). Sans lui, les images restent cachées. |
 | `--image-policy` | Consigne écrite pour les images (par défaut : `policy/image.txt`). |
+| `--language-prompt`, `--translate-prompt`, `--correct-prompt` | Consignes de `language`, `translate`, `correct` (par défaut : `policy/language.txt`, `translate.txt`, `correct.txt`). |
+| `--languages` | Langues annoncées dans les capacités (par défaut : `fr,en,de,es,it,pt,ar`, essayées sur hiha). Les autres langues marchent aussi, moins sûrement. |
 | `--remote` | Obligatoire quand le serveur n'est pas sur cette machine : le contenu en sort alors, et les capacités disent `"remote": true`. |
 
 Sans `--model-url` ni `--model`, seules les données personnelles sont vérifiées (sans
