@@ -24,6 +24,7 @@ pub mod llm;
 /// URLs, as the HTTP client reads them.
 pub use ureq::http::Uri;
 pub mod personal;
+pub mod text;
 
 /// What a detector reads.
 pub struct Part<'a> {

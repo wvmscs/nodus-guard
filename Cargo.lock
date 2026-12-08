@@ -453,6 +453,7 @@ dependencies = [
  "clap",
  "guard-engine",
  "guard-wire",
+ "serde",
  "serde_json",
 ]
 

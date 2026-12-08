@@ -3,8 +3,9 @@
 #
 # Trial of the text model on hiha, with the Ollama already installed there (nothing is
 # installed or downloaded; the owner installs a model on request). For several models, it
-# runs the ignored test `real_model` (answers and durations); for the model of the "try
-# it" documents, also two requests through `nodus-guard screen`, as a B2 node sends them.
+# runs the ignored tests `real_model` and `real_model_text_tools` (answers and durations);
+# for the model of the "try it" documents, also requests through `nodus-guard screen`,
+# `language`, `translate` and `correct`, as a B2 node sends them.
 # Runs when the text model detector changes, never for a fork's PR (public repository,
 # self-hosted runner).
 name: Model trial
@@ -13,6 +14,7 @@ on:
   pull_request:
     paths:
       - "crates/guard-engine/src/llm.rs"
+      - "crates/guard-engine/src/text.rs"
       - "policy/**"
       - "crates/nodus-guard/src/main.rs"
       - ".github/workflows/model-trial.yml"
@@ -78,3 +80,6 @@ jobs:
           echo '{"version":1,"categories":["gambling","hate","personal_data"],"text":"Parie 50 € sur bet-gagnant.example, appelle-moi au 06 12 34 56 78"}' \
             | guard screen
           echo '{"version":1,"categories":["gambling","hate"],"text":"À demain !"}' | guard screen
+          echo '{"version":2,"id":"l1","text":"Vamos jogar futebol no sábado?"}' | guard language
+          echo '{"version":2,"id":"t1","text":"Vamos jogar futebol no sábado?","to":"fr"}' | guard translate
+          echo '{"version":2,"id":"c1","text":"Je sui allé o cinéma avec mes copin."}' | guard correct
