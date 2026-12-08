@@ -6,19 +6,10 @@
 # runs the ignored tests `real_model` and `real_model_text_tools` (answers and durations);
 # for the model of the "try it" documents, also requests through `nodus-guard screen`,
 # `language`, `translate` and `correct`, as a B2 node sends them.
-# Runs when the text model detector changes, never for a fork's PR (public repository,
-# self-hosted runner).
+# On request only (Actions, "Run workflow"): never on a PR (owner's decision, 2026-12-08).
 name: Model trial
 
 on:
-  pull_request:
-    paths:
-      - "crates/guard-engine/src/llm.rs"
-      - "crates/guard-engine/src/text.rs"
-      - "policy/**"
-      - "crates/nodus-guard/src/main.rs"
-      - "crates/nodus-guard/src/serve.rs"
-      - ".github/workflows/model-trial.yml"
   workflow_dispatch:
     inputs:
       url:
