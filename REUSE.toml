@@ -9,6 +9,7 @@ version = 1
 path = [
     "**/*.md",
     "policy/*.txt",
+    "crates/guard-engine/tests/images/*.png",
     "**/.gitignore",
     "**/Cargo.lock",
     "schema/**/*.json",

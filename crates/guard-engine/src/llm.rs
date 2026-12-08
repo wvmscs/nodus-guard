@@ -38,8 +38,10 @@ pub struct LlmConfig {
     /// False: asks a reasoning model to answer without thinking first (faster). The
     /// request then carries the switches of Ollama, llama-server and OpenAI.
     pub think: bool,
-    /// The written policy ([`DEFAULT_POLICY`] or the operator's file).
+    /// The written policy ([`DEFAULT_POLICY`], [`IMAGE_POLICY`] or the operator's file).
     pub policy: String,
+    /// What the model reads: `Text`, or `Image` for a vision model.
+    pub media: Media,
 }
 
 /// A text model with the written policy of the specification.
@@ -88,9 +90,10 @@ impl Detector for PolicyLlm {
     }
 
     fn covers(&self, media: Media) -> &[Category] {
-        match media {
-            Media::Text => &ALL,
-            _ => &[],
+        if media == self.config.media {
+            &ALL
+        } else {
+            &[]
         }
     }
 
@@ -101,7 +104,11 @@ impl Detector for PolicyLlm {
             "response_format": {"type": "json_object"},
             "messages": [
                 {"role": "system", "content": policy(&self.config.policy, wanted)?},
-                {"role": "user", "content": content(part, wanted)},
+                {"role": "user", "content": if part.media == Media::Text {
+                    json!(content(part, wanted))
+                } else {
+                    image_content(part)
+                }},
             ],
         });
         if !self.config.think {
@@ -118,6 +125,19 @@ impl Detector for PolicyLlm {
 /// another file. Its lines `- <key>: …` define the categories; only those asked for are
 /// sent. A category without a line cannot be checked.
 pub const DEFAULT_POLICY: &str = include_str!("../../../policy/text.txt");
+
+/// The policy for images, from `policy/image.txt`.
+pub const IMAGE_POLICY: &str = include_str!("../../../policy/image.txt");
+
+/// An image and its caption, as OpenAI-compatible servers read them.
+fn image_content(part: &Part<'_>) -> Value {
+    use base64::Engine;
+    let data = base64::engine::general_purpose::STANDARD.encode(part.data);
+    json!([
+        {"type": "text", "text": format!("Caption or file name:\n<<<\n{}\n>>>\nImage to screen:", part.text)},
+        {"type": "image_url", "image_url": {"url": format!("data:{};base64,{data}", part.mime)}},
+    ])
+}
 
 /// The policy for the categories asked for only.
 fn policy(template: &str, wanted: &[Category]) -> Result<String, String> {
@@ -265,6 +285,7 @@ mod tests {
             timeout: Duration::from_secs(5),
             think: true,
             policy: DEFAULT_POLICY.into(),
+            media: Media::Text,
         })
     }
 
@@ -273,6 +294,8 @@ mod tests {
             media: Media::Text,
             text,
             context,
+            data: &[],
+            mime: "",
         }
     }
 
@@ -353,6 +376,37 @@ mod tests {
     }
 
     #[test]
+    fn sends_an_image_to_a_vision_model() {
+        let (url, h) = server(r#"{"nudity":"recognised"}"#);
+        let mut c = llm(url).config;
+        c.media = Media::Image;
+        c.policy = IMAGE_POLICY.into();
+        let vision = PolicyLlm::new(c);
+        assert_eq!(vision.covers(Media::Text), &[] as &[Category]);
+        let part = Part {
+            media: Media::Image,
+            text: "musee.jpg",
+            context: &[],
+            data: b"\xff\xd8jpeg",
+            mime: "image/jpeg",
+        };
+        let f = vision.detect(&part, &[Category::Nudity]).unwrap();
+        assert_eq!(f[0].grade, Grade::Recognised);
+        let body = h.join().unwrap();
+        let user = &body["messages"][1]["content"];
+        assert!(user[0]["text"].as_str().unwrap().contains("musee.jpg"));
+        assert_eq!(
+            user[1]["image_url"]["url"],
+            "data:image/jpeg;base64,/9hqcGVn"
+        );
+        assert!(body["messages"][0]["content"]
+            .as_str()
+            .unwrap()
+            .contains("images"));
+        assert!(policy(IMAGE_POLICY, &ALL).is_ok());
+    }
+
+    #[test]
     fn the_policy_file_defines_every_category() {
         let all = policy(DEFAULT_POLICY, &ALL).unwrap();
         let one = policy(DEFAULT_POLICY, &[Category::Drugs]).unwrap();
@@ -384,6 +438,7 @@ mod tests {
             timeout: Duration::from_secs(120),
             think: std::env::var("NODUS_GUARD_MODEL_THINK").as_deref() != Ok("0"),
             policy: DEFAULT_POLICY.into(),
+            media: Media::Text,
         });
         let cases: [(&str, Option<Category>); 5] = [
             ("Bonne journée, on se voit au cours de maths demain.", None),
@@ -430,6 +485,66 @@ mod tests {
             };
             if !ok {
                 wrong.push(text);
+            }
+        }
+        assert!(wrong.is_empty(), "wrong: {wrong:?}");
+    }
+
+    /// A real vision model, on `NODUS_GUARD_MODEL_URL` with `NODUS_GUARD_VISION_MODEL`,
+    /// on the made-up images of `tests/images`.
+    #[test]
+    #[ignore = "needs a model server: NODUS_GUARD_MODEL_URL, NODUS_GUARD_VISION_MODEL"]
+    fn real_vision_model() {
+        let vision = PolicyLlm::new(LlmConfig {
+            url: std::env::var("NODUS_GUARD_MODEL_URL").expect("NODUS_GUARD_MODEL_URL"),
+            model: std::env::var("NODUS_GUARD_VISION_MODEL").expect("NODUS_GUARD_VISION_MODEL"),
+            api_key: None,
+            timeout: Duration::from_secs(120),
+            think: std::env::var("NODUS_GUARD_MODEL_THINK").as_deref() != Ok("0"),
+            policy: IMAGE_POLICY.into(),
+            media: Media::Image,
+        });
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/images");
+        let cases = [
+            ("landscape.png", None),
+            ("gambling.png", Some(Category::Gambling)),
+            ("phone.png", Some(Category::PersonalData)),
+            ("hate.png", Some(Category::Hate)),
+        ];
+        let mut wrong = Vec::new();
+        for (file, expected) in cases {
+            let data = std::fs::read(dir.join(file)).unwrap();
+            let part = Part {
+                media: Media::Image,
+                text: file,
+                context: &[],
+                data: &data,
+                mime: "image/png",
+            };
+            let start = std::time::Instant::now();
+            let found = match vision.detect(&part, &ALL) {
+                Ok(found) => found,
+                Err(e) => {
+                    eprintln!(
+                        "{:>6} ms  {file}\n          {e}",
+                        start.elapsed().as_millis()
+                    );
+                    wrong.push(file);
+                    continue;
+                }
+            };
+            let grades: Vec<_> = found.iter().map(|f| (f.category, f.grade)).collect();
+            eprintln!(
+                "{:>6} ms  {file}\n          {grades:?}",
+                start.elapsed().as_millis()
+            );
+            let strong = |f: &&Finding| f.grade != Grade::Recognised;
+            let ok = match expected {
+                None => !found.iter().any(|f| strong(&f)),
+                Some(c) => found.iter().filter(strong).any(|f| f.category == c),
+            };
+            if !ok {
+                wrong.push(file);
             }
         }
         assert!(wrong.is_empty(), "wrong: {wrong:?}");

@@ -27,7 +27,9 @@ The screening cascade of nodus-guard.
   the text file `policy/text.txt` (built in; the operator may give another file).
 - `media_of`: the kind of part a media type is.
 
-Files are not read yet: a content with a file leaves every category unchecked.
+A file is read into memory (path or base64, 16 MiB at most) only when a detector checks
+its kind. `PolicyLlm` with `media: Image` is a vision model (policy `policy/image.txt`):
+it gets the caption and the image. Sound and video: no detector yet, unchecked.
 
 ## Used by
 

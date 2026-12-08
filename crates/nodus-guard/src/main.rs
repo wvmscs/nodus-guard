@@ -18,7 +18,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
-use guard_engine::llm::{LlmConfig, PolicyLlm, DEFAULT_POLICY};
+use guard_engine::llm::{LlmConfig, PolicyLlm, DEFAULT_POLICY, IMAGE_POLICY};
 use guard_engine::{Cascade, Detector, PersonalRules};
 use guard_wire::v2::{self, Capabilities, Function, Media, Model, ScreenRequest};
 use guard_wire::{schemas, v1};
@@ -48,6 +48,13 @@ struct ModelArgs {
     /// The model's name on that server, such as `qwen2.5:7b`.
     #[arg(long, global = true, requires = "model_url")]
     model: Option<String>,
+    /// A vision model on the same server, for images (such as `gemma4`). Without it,
+    /// images are not checked and the node keeps them hidden.
+    #[arg(long, global = true, requires = "model_url")]
+    vision_model: Option<String>,
+    /// The written policy for images (default: the one built in, `policy/image.txt`).
+    #[arg(long, global = true, value_name = "FILE")]
+    image_policy: Option<PathBuf>,
     /// Name of the environment variable that holds the server's access key, if any.
     #[arg(long, global = true, value_name = "VARIABLE")]
     api_key_env: Option<String>,
@@ -80,10 +87,10 @@ enum Command {
 }
 
 /// The cascade the settings ask for, and whether content leaves the machine.
-fn cascade(args: &ModelArgs) -> Result<(Cascade, Option<String>, bool)> {
+fn cascade(args: &ModelArgs) -> Result<(Cascade, Vec<Model>, bool)> {
     let mut detectors: Vec<Box<dyn Detector>> = vec![Box::new(PersonalRules)];
     let (Some(url), Some(model)) = (&args.model_url, &args.model) else {
-        return Ok((Cascade::new(detectors), None, false));
+        return Ok((Cascade::new(detectors), Vec::new(), false));
     };
     let remote = !is_local(url)?;
     if remote && !args.remote {
@@ -95,18 +102,44 @@ fn cascade(args: &ModelArgs) -> Result<(Cascade, Option<String>, bool)> {
         Some(var) => Some(std::env::var(var).with_context(|| format!("variable {var}"))?),
         None => None,
     };
-    detectors.push(Box::new(PolicyLlm::new(LlmConfig {
+    let read = |file: &Option<PathBuf>, default: &str| -> Result<String> {
+        match file {
+            Some(f) => std::fs::read_to_string(f).with_context(|| f.display().to_string()),
+            None => Ok(default.into()),
+        }
+    };
+    let config = |model: &String, media: Media, policy: String| LlmConfig {
         url: url.clone(),
         model: model.clone(),
-        api_key,
+        api_key: api_key.clone(),
         timeout: Duration::from_secs(args.model_timeout_s),
         think: !args.no_think,
-        policy: match &args.policy {
-            Some(f) => std::fs::read_to_string(f).with_context(|| f.display().to_string())?,
-            None => DEFAULT_POLICY.into(),
-        },
-    })));
-    Ok((Cascade::new(detectors), Some(model.clone()), remote))
+        policy,
+        media,
+    };
+    let mut models = vec![described(model, Media::Text)];
+    detectors.push(Box::new(PolicyLlm::new(config(
+        model,
+        Media::Text,
+        read(&args.policy, DEFAULT_POLICY)?,
+    ))));
+    if let Some(vision) = &args.vision_model {
+        models.push(described(vision, Media::Image));
+        detectors.push(Box::new(PolicyLlm::new(config(
+            vision,
+            Media::Image,
+            read(&args.image_policy, IMAGE_POLICY)?,
+        ))));
+    }
+    Ok((Cascade::new(detectors), models, remote))
+}
+
+fn described(name: &str, media: Media) -> Model {
+    Model {
+        name: name.into(),
+        version: String::new(),
+        media: vec![media],
+    }
 }
 
 /// True when the URL names this machine.
@@ -122,28 +155,28 @@ fn is_local(url: &str) -> Result<bool> {
 
 /// What this build can do. A category is listed when it is checked on a text; the
 /// answer of each request still says what was not checked (a file, for now).
-fn capabilities(cascade: &Cascade, model: Option<String>, remote: bool) -> Capabilities {
+fn capabilities(cascade: &Cascade, models: Vec<Model>, remote: bool) -> Capabilities {
     let categories = cascade.categories(Media::Text);
     let screens = !categories.is_empty();
+    let mut media = Vec::new();
+    if screens {
+        media.push(Media::Text);
+        if !cascade.categories(Media::Image).is_empty() {
+            media.push(Media::Image);
+        }
+    }
     Capabilities {
         version: v2::VERSION,
         service: SERVICE.into(),
         service_version: env!("CARGO_PKG_VERSION").into(),
-        models: model
-            .into_iter()
-            .map(|name| Model {
-                name,
-                version: String::new(),
-                media: vec![Media::Text],
-            })
-            .collect(),
+        models,
         categories,
-        media: if screens {
-            vec![Media::Text]
+        max_bytes: if media.contains(&Media::Image) {
+            guard_engine::MAX_FILE_BYTES
         } else {
-            Vec::new()
+            0
         },
-        max_bytes: 0,
+        media,
         languages: Vec::new(),
         functions: if screens {
             vec![Function::Screen]
@@ -221,12 +254,12 @@ mod tests {
 
     #[test]
     fn capabilities_list_what_is_checked() {
-        let c = capabilities(&Cascade::standard(), None, false);
+        let c = capabilities(&Cascade::standard(), Vec::new(), false);
         assert_eq!(c.service, "nodus-guard");
         assert_eq!(c.categories, [Category::PersonalData]);
         assert_eq!(c.media, [Media::Text]);
         assert!(!c.remote);
-        let none = capabilities(&Cascade::new(Vec::new()), None, false);
+        let none = capabilities(&Cascade::new(Vec::new()), Vec::new(), false);
         assert!(none.categories.is_empty() && none.functions.is_empty());
     }
 
@@ -238,6 +271,8 @@ mod tests {
             model_timeout_s: 1,
             no_think: false,
             policy: None,
+            vision_model: Some("v".into()),
+            image_policy: None,
             remote,
         }
     }
@@ -248,6 +283,9 @@ mod tests {
         let caps = capabilities(&c, model, remote);
         assert_eq!(caps.categories, Category::ALL);
         assert_eq!(caps.models[0].name, "m");
+        assert_eq!(caps.models[1].name, "v");
+        assert_eq!(caps.media, [Media::Text, Media::Image]);
+        assert_eq!(caps.max_bytes, guard_engine::MAX_FILE_BYTES);
         assert!(!caps.remote);
     }
 

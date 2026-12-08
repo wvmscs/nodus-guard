@@ -1,0 +1,70 @@
+# SPDX-FileCopyrightText: 2026 William VITAL, FR (wvmscs)
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Trial of the vision models already on hiha's Ollama (nothing is installed or
+# downloaded; the owner installs a model on request): the ignored test
+# `real_vision_model` on the made-up images of crates/guard-engine/tests/images (answers
+# and durations), then one image through `nodus-guard screen` as a B2 node sends it.
+# Never for a fork's PR (public repository, self-hosted runner).
+name: Vision trial
+
+on:
+  pull_request:
+    paths:
+      - "crates/guard-engine/**"
+      - "policy/image.txt"
+      - "crates/nodus-guard/src/main.rs"
+      - ".github/workflows/vision-trial.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vision-trial-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  trial:
+    name: vision trial (${{ matrix.model }})
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, hiha, nodus-guard]
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      # One at a time: the models share hiha's GPU, and the durations are compared.
+      max-parallel: 1
+      matrix:
+        include:
+          - { model: "gemma4:latest", think: "1" }
+          - { model: "gemma4:e2b", think: "1" }
+          - { model: "qwen3.5:latest", think: "0" }
+          - { model: "qwen3.6:35b-a3b", think: "0" }
+          - { model: "ministral-3:latest", think: "1" }
+          - { model: "medgemma:latest", think: "1" }
+    env:
+      CARGO_TERM_COLOR: always
+      NODUS_GUARD_MODEL_URL: http://127.0.0.1:11434/v1
+      NODUS_GUARD_VISION_MODEL: ${{ matrix.model }}
+      NODUS_GUARD_MODEL_THINK: ${{ matrix.think }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.ref }}
+      - name: Images against the model
+        # The models are compared: a wrong answer is a warning, not a failure.
+        run: |
+          export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+          cargo test -p guard-engine real_vision_model -- --ignored --nocapture \
+            || echo "::warning::$NODUS_GUARD_VISION_MODEL: wrong answers"
+      - name: One image as a B2 node sends it
+        run: |
+          export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+          cargo build -q -p nodus-guard
+          think=""; [ "${{ matrix.think }}" = "0" ] && think="--no-think"
+          img="$PWD/crates/guard-engine/tests/images/gambling.png"
+          echo "{\"version\":1,\"categories\":[\"gambling\",\"nudity\",\"personal_data\"],\"text\":\"pub.png\",\"file\":\"$img\",\"mime\":\"image/png\"}" \
+            | target/debug/nodus-guard screen --model-url "$NODUS_GUARD_MODEL_URL" \
+                --model qwen3.5:latest --no-think --vision-model "$NODUS_GUARD_VISION_MODEL" \
+                --model-timeout-s 60 \
+            || echo "::warning::$NODUS_GUARD_VISION_MODEL: the image was not analysed"

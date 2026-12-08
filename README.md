@@ -12,7 +12,8 @@ user's profile. French version: [`README.fr.md`](README.fr.md).
 
 **State: milestone 1 (in progress).** The text of a message is checked for the ten
 categories by a text model on your machine (Ollama, llama-server…); personal data also by
-rules, without a model. Files are not checked yet: `nodus-guard screen` fails on purpose,
+rules, without a model. Images are checked by a vision model (`--vision-model`). Sound and
+video are not checked yet: `nodus-guard screen` fails on purpose,
 so a node keeps them hidden. To try it: [`docs/TRY.md`](docs/TRY.md).
 
 ## What it will do
