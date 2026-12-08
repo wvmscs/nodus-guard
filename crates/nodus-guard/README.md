@@ -14,7 +14,8 @@ The content screening service of B2.
   2, the reason on stderr, never the content), and the node keeps the content hidden.
   Checked today, in a text: personal data (rules); with `--model-url` and `--model`, the
   ten categories by a text model behind an OpenAI-compatible server. A server outside
-  this machine needs `--remote`. How to try it: [`docs/TRY.md`](../../docs/TRY.md).
+  this machine needs `--remote`. With `--vision-model`, images too (sound and video:
+not yet). How to try it: [`docs/TRY.md`](../../docs/TRY.md).
 - `nodus-guard capabilities`: the capabilities (version 2): the categories checked on a
   text, the model, `remote`. Same options as `screen`.
 - `nodus-guard schema <dir>`: writes the JSON schemas.

@@ -17,12 +17,19 @@ transport T1) and reads its findings. Criteria: [`criteria.toml`](criteria.toml)
   `--model-url` and `--model` (the text model, behind an OpenAI-compatible server),
   `--api-key-env`, `--model-timeout-s` (25), `--policy` (the written policy, default
   `policy/text.txt` built in), `--no-think`, `--remote` (allows a server outside this
-  machine).
+  machine), `--vision-model` (a vision model on the same server, for images) and
+  `--image-policy` (default `policy/image.txt` built in; without `--vision-model` it is
+  ignored).
+- The file of a content (image): the path given by the node in the request (`file`,
+  `mime`). It is read only when a vision model is set and its media type is `image/…`,
+  at most 16 MiB, into memory; sound and video are not read.
 
 ## Data kept
 
 Nothing (rule 5 of [`AGENTS.md`](../../AGENTS.md)): no file, no cache, no log of the text,
-the file or the requesting node. The findings go to standard output, a failure's reason
+the file or the requesting node. An image is read into memory, sent with the request's text
+(as its caption) to the model server (on another machine only with `--remote`), and
+dropped when the process ends. The findings go to standard output, a failure's reason
 (never the content) to standard error, and the process ends. `schema <dir>` writes the
 JSON schemas only when asked.
 
@@ -53,8 +60,16 @@ JSON schemas of `schema/` (checked by a test of `guard-wire`).
 - Run the model on the same machine; `--remote` sends the content away.
 - Disk: the program itself, a few MB; nothing grows.
 - Network: none without a model; with a local model, one HTTP call to the loopback per
-  content, a few KB.
+  content, a few KB; with an image, one more call carrying the caption and the image in
+  base64 (its size plus a third).
 - Processor and memory: the program, some MB and some milliseconds per content (rules
   only); the model server carries the load: a model like Qwen 3.5 needs several GB of
   memory (GPU or main memory) and about one to some seconds per short text on hiha
   (estimated from the model trials, not a load test; load tests come at milestone J4).
+  An image with Gemma 4 on hiha: about 4 to 6 s, 13 s for the first one (the model
+  loads); text and image models together need both in GPU memory.
+- Images: use `--vision-model gemma4` (the best of six models tried on hiha). The text
+  call and the image call run one after the other, each within `--model-timeout-s`: set
+  the node's `timeout_s` to at least twice `--model-timeout-s` (60 s with the default).
+- Memory with an image (computed): about 4 times the file's size at the peak (the file,
+  its base64 copy, the request body), so up to about 70 MiB for a file of 16 MiB.
