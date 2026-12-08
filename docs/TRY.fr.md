@@ -101,6 +101,28 @@ catégories du fichier restent non vérifiées ; il envoie le fichier lui-même
 (`source: data`). Pour changer un réglage, redémarrez le service : les modèles restent
 chargés dans Ollama.
 
+## 6. Ou en faire un nœud d'analyse (T3, pour les téléphones)
+
+Le téléphone envoie ses demandes en messages privés B2 au nœud d'analyse. nodus-guard
+pilote un nœud B2 à lui, sur la même machine, par `b2 mcp --allow-send`.
+
+1. Installez `b2` sur la machine du service et créez son nœud (son propre compte B2).
+2. Lancez :
+
+   ```sh
+   nodus-guard agent --client <empreinte du nœud du téléphone> \
+     --model-url http://127.0.0.1:11434/v1 --model qwen3.5 --no-think --vision-model gemma4
+   ```
+
+   Répétez `--client` pour chaque nœud qui peut demander. Un nœud qui n'est pas listé
+   est ignoré.
+3. Dans le réglage du nœud du téléphone :
+   `{"kind": "agent", "fingerprint": "<empreinte du nœud d'analyse>", "timeout_s": 120}`.
+
+Une fois la réponse envoyée, nodus-guard efface du nœud d'analyse la demande et la
+réponse. Il efface chaque fichier reçu dès qu'il l'a lu (`b2_delete_files`, B2 0.33
+ou plus récent).
+
 ## Réglages
 
 | Option | Sens |

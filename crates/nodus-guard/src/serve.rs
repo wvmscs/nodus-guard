@@ -104,11 +104,10 @@ impl Service {
         }
     }
 
-    /// One request, as a connection gives it (tests). `auth` is the `Authorization`
-    /// header. A `POST` waits for no model: when `--max-parallel` requests are at work,
-    /// the answer is 503 at once.
-    #[cfg(test)]
-    fn handle(&self, method: &str, path: &str, auth: Option<&str>, body: &[u8]) -> Response {
+    /// One request whose body is already read (tests, and the analysis node of T3).
+    /// `auth` is the `Authorization` header. A `POST` waits for no model: when
+    /// `--max-parallel` requests are at work, the answer is 503 at once.
+    pub fn handle(&self, method: &str, path: &str, auth: Option<&str>, body: &[u8]) -> Response {
         let start = Instant::now();
         if method == "POST" && !self.reserve() {
             let r = busy();

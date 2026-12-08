@@ -100,6 +100,27 @@ machine cannot make the service read a file by its path (`source: path`): the fi
 categories stay unchecked; it sends the file itself (`source: data`). To change a
 setting, restart the service: the models stay loaded in Ollama.
 
+## 6. Or make it an analysis node (T3, for phones)
+
+The phone sends its requests in private B2 messages to the analysis node. nodus-guard
+drives a B2 node of its own, on the same machine, through `b2 mcp --allow-send`.
+
+1. Install `b2` on the service's machine and create its node (a B2 account of its own).
+2. Run:
+
+   ```sh
+   nodus-guard agent --client <fingerprint of the phone's node> \
+     --model-url http://127.0.0.1:11434/v1 --model qwen3.5 --no-think --vision-model gemma4
+   ```
+
+   Repeat `--client` for each node allowed to ask. A node not listed is ignored.
+3. In the setting of the phone's node:
+   `{"kind": "agent", "fingerprint": "<fingerprint of the analysis node>", "timeout_s": 120}`.
+
+Once the answer is sent, nodus-guard erases the request and the answer from the analysis
+node. It deletes each received file as soon as it has read it (`b2_delete_files`,
+B2 0.33 or later).
+
 ## Settings
 
 | Option | Meaning |

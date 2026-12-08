@@ -8,7 +8,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 The content screening program of B2: a node starts it once per content (`screen`,
 transport T1) and reads its findings. `language`, `translate` and `correct` work the same
 way, one version 2 request per process, with the text model. `serve` is the same service
-running all the time (transport T2, HTTP). Criteria: [`criteria.toml`](criteria.toml).
+running all the time (transport T2, HTTP); `agent` is the same service behind a B2 node
+(transport T3, private messages). Criteria: [`criteria.toml`](criteria.toml).
 
 ## Inputs
 
@@ -31,6 +32,15 @@ running all the time (transport T2, HTTP). Criteria: [`criteria.toml`](criteria.
   `--no-key`. At most `--max-parallel` requests at work (2): the body of a `POST` is read
   only when its place is free, else 503 at once. 64 connections, 30 s to send a request,
   heads up to 16 KiB, bodies up to 22.3 MiB (a file of 16 MiB in base64).
+- `agent`: the events of its B2 node, read through `b2 mcp --allow-send` (`--b2`, the
+  program, default `b2`; `--b2-dir`, the node's data folder, default the one of `b2`;
+  `b2_events`, 60 s waits, 100 events at a time): private messages starting with `b2-ai/2` from the
+  nodes listed with `--client` (or any node with `--any-client`; the others are
+  ignored), and the files those nodes send (kept as names for 10 minutes, waited for
+  30 s by their request). Requests up to 64 KiB (numbered parts and pieces alike; a longer one is dropped),
+  parts and file names kept 10 minutes at most (checked at each event and at least once
+  a minute); at most
+  `--max-parallel` at work and 16 read at once, the others answered `busy`.
 - The file of a content (image): with `screen`, the path given by the node (`file`,
   `mime`). With `serve`: the file itself in base64 (`source: data`), or its path only
   when the listening point is local (Unix socket, loopback); Blossom and B2 files are
@@ -48,7 +58,13 @@ dropped when the process ends. The findings go to standard output, a failure's r
 JSON schemas only when asked. `serve` keeps in memory only counts and durations per
 operation and status (for `/metrics`), until it stops; each request is dropped once
 answered. With a Unix socket, the socket file stays at its path and is replaced at the
-next start.
+next start. `agent` keeps in memory the parts of unfinished requests and the names of
+received files, 10 minutes at most, and the last event number, until it stops. Once a
+request is answered, it erases the request's and the answer's messages from the B2 node
+(`b2_delete_messages`; `--keep-messages` keeps them, for trials); it erases too the
+`b2-ai/2` messages of a node not listed, of an unknown type, and the parts dropped after
+10 minutes. It deletes each received file from the B2 node's files folder once read
+(`b2_delete_files`, B2 0.33 or later).
 
 ## Metrics
 
@@ -57,6 +73,13 @@ operation and HTTP status, `nodus_guard_request_seconds_total` per operation,
 `nodus_guard_working` (requests at work). The journal (standard error) has one line per
 request, refused ones included: operation (`other` when unknown), status, duration; and
 for a 500, the reason of the model's failure. Never a content, a key or a client address.
+
+`agent`: the journal has one line at the start, one per request (operation, status,
+duration), and one for each of these cases, without content or fingerprint: a request
+of a node not listed, a message of unknown type, an answer not sent, messages not
+erased (with the cause given by `b2 mcp`). The standard error of `b2 mcp` goes to the
+same journal: it is the B2 node's own log, outside nodus-guard (see the NodusRetis
+documentation). No `/metrics` yet.
 
 Version 1 (T1) exposes no metrics: the node sees the exit status (0: findings, 2: not
 analysed, the content stays hidden) and the duration. `language`, `translate` and
@@ -72,8 +95,11 @@ cascade step, load, memory, cloud calls and cost; never a content), see
 
 - [`crates/nodus-guard/README.md`](../../crates/nodus-guard/README.md) and
   `nodus-guard --help`.
-- Try it with a B2 node: [`docs/TRY.md`](../TRY.md) (§5 for `serve`); hiha:
+- Try it with a B2 node: [`docs/TRY.md`](../TRY.md) (§5 for `serve`, §6 for `agent`); hiha:
   [`docs/HIHA.md`](../HIHA.md).
+- `agent` runs until stopped, or until `b2 mcp` stops (an error: let systemd restart
+  it). To check it works: from a listed node, set the analysis node in the screening
+  settings; the app shows its capabilities.
 - `serve` runs until stopped (Ctrl-C, or `SIGTERM` from systemd). To check it works:
   `curl --unix-socket <path> -H "Authorization: Bearer $B2_AI_KEY" http://x/v2/capabilities`
   (or `curl http://<address>:<port>/v2/capabilities …`).
@@ -81,9 +107,21 @@ cascade step, load, memory, cloud calls and cost; never a content), see
 
 ## Data management
 
-Not applicable: the program keeps no data, so there is nothing to keep, purge, deduplicate
-or compact. Formats of what it exchanges: JSON messages of `guard-wire`, described by the
-JSON schemas of `schema/` (checked by a test of `guard-wire`).
+- `check`, `screen`, `language`, `translate`, `correct` and `serve` keep no data: there is
+  nothing to keep, purge, deduplicate or compact.
+- `agent` keeps, in memory only, the parts of a request not yet complete and the names of
+  the files announced by a node. Both expire after 10 minutes, checked at every loop (at
+  most every 60 s). Nothing goes to disk.
+- `agent` erases from the B2 node the private messages of each request and of its answer
+  (`b2_delete_messages`), also the messages of nodes that are not listed and of expired
+  requests. `--keep-messages` turns this off, for a test only.
+- `agent` deletes from the B2 node's files folder each file a listed node sent (up to
+  1 MiB) as soon as it has read it (`b2_delete_files`). `--keep-messages` turns this off
+  too. A file that no request names, or a file of a node not listed, is not deleted. A B2 node older than 0.33 has no `b2_delete_files`: the files stay, and
+  the journal says "files not deleted".
+- Formats of what the program exchanges: JSON messages of `guard-wire`, described by the
+  JSON schemas of `schema/` (checked by a test of `guard-wire`); T3 lines follow
+  `b2-ai/2` of B2.
 
 ## Recommendations and estimates
 
@@ -94,6 +132,13 @@ JSON schemas of `schema/` (checked by a test of `guard-wire`).
   connection. Network: each request brings its body (a few KB for a text, up to
   22.3 MiB with a file in base64) and gets a few KB back. A setting changes at the next start;
   restarting takes about a second, the models stay loaded in Ollama.
+- `agent`: run it on the machine of the models, with a B2 node of its own. List each
+  client node (`--client`); `--any-client` lets any B2 node use the models. Memory
+  (computed): a few MB, plus 64 KiB per unfinished request and about 4 times each file
+  at work (a file received in a private B2 conversation is 1 MiB at most: NodusRetis
+  `docs/mcp/interface.md` §8.5). Network: B2 messages of 255 bytes at most,
+  about 1 per 200 bytes of request or answer, and the file through B2. Processor: one
+  call of `b2_events` per minute when idle.
 - Keep `--model-timeout-s` under the node's `timeout_s`; a timeout means "not analysed".
 - Run the model on the same machine; `--remote` sends the content away.
 - Disk: the program itself, a few MB; nothing grows.

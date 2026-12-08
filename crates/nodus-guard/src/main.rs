@@ -13,6 +13,8 @@
 //!   model.
 //! - `nodus-guard serve --listen <point>`: transport T2, a service over HTTP and JSON
 //!   (version 2), with the models kept loaded ([`serve`]).
+//! - `nodus-guard agent`: transport T3, the analysis node: requests and answers in private
+//!   B2 messages, through `b2 mcp --allow-send` ([`agent`]).
 //! - `nodus-guard capabilities`: what the service can do (version 2).
 //! - `nodus-guard schema <dir>`: writes the JSON schema of every message.
 
@@ -29,6 +31,8 @@ use guard_engine::{Cascade, Detector, PersonalRules};
 use guard_wire::v2::{self, Capabilities, Function, Media, Model, ScreenRequest};
 use guard_wire::{schemas, v1};
 
+mod agent;
+mod mcp;
 mod serve;
 
 /// Name of the service in its capabilities (decision D2, 2026-12-01).
@@ -124,6 +128,27 @@ enum Command {
         /// Requests worked on at once; the others get 503 (busy).
         #[arg(long, default_value_t = 2)]
         max_parallel: usize,
+    },
+    /// Transport T3: the analysis node of B2, through `b2 mcp --allow-send`, until stopped.
+    Agent {
+        /// The fingerprint of a B2 node allowed to ask (repeat for each node).
+        #[arg(long = "client", value_name = "FINGERPRINT")]
+        clients: Vec<String>,
+        /// Serves any B2 node that writes to this one (a shared service).
+        #[arg(long, conflicts_with = "clients")]
+        any_client: bool,
+        /// The `b2` program.
+        #[arg(long, default_value = "b2")]
+        b2: String,
+        /// The data folder of the B2 node (default: the one of `b2`).
+        #[arg(long, value_name = "DIR")]
+        b2_dir: Option<PathBuf>,
+        /// Requests worked on at once; the others get `busy`.
+        #[arg(long, default_value_t = 2)]
+        max_parallel: usize,
+        /// Keeps the requests, answers and received files in the B2 node (trials only).
+        #[arg(long)]
+        keep_messages: bool,
     },
     /// Prints the capabilities (version 2) in JSON.
     Capabilities,
@@ -437,6 +462,50 @@ fn run() -> Result<ExitCode> {
             );
             let service = serve::Service::new(cascade, caps, tools, key, max_parallel);
             listener.serve(std::sync::Arc::new(service))?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Agent {
+            clients,
+            any_client,
+            b2,
+            b2_dir,
+            max_parallel,
+            keep_messages,
+        } => {
+            let clients = if any_client {
+                agent::Clients::Any
+            } else if clients.is_empty() {
+                anyhow::bail!(
+                    "say which B2 nodes may ask: --client <fingerprint> (or --any-client)"
+                );
+            } else {
+                agent::Clients::Listed(clients)
+            };
+            let (cascade, models, remote) = cascade(&cli.model)?;
+            let caps = capabilities(&cascade, models, remote, &cli.model.languages);
+            let tools = match cli.model.model_url {
+                Some(_) => Some(text_tools(&cli.model)?),
+                None => None,
+            };
+            // The clients are on other machines: no path of this one.
+            let service =
+                serve::Service::new(cascade.without_paths(), caps, tools, None, max_parallel);
+            let mut args = vec!["mcp".to_string(), "--allow-send".to_string()];
+            if let Some(dir) = b2_dir {
+                args.push("-d".into());
+                args.push(dir.display().to_string());
+            }
+            let mcp = mcp::Mcp::start(&b2, &args).map_err(anyhow::Error::msg)?;
+            eprintln!("nodus-guard: T3 analysis node started");
+            let agent = agent::Agent::new(
+                std::sync::Arc::new(mcp),
+                std::sync::Arc::new(service),
+                clients,
+                keep_messages,
+            );
+            std::sync::Arc::new(agent)
+                .run()
+                .map_err(anyhow::Error::msg)?;
             Ok(ExitCode::SUCCESS)
         }
         Command::Capabilities => {

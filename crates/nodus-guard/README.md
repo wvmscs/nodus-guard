@@ -28,6 +28,13 @@ not yet). How to try it: [`docs/TRY.md`](../../docs/TRY.md).
   network address unless `--no-key`. Errors: 400 `version`, 401 `key`, 413 `too_large`,
   503 `busy` with `retry_after_s` (above `--max-parallel` requests at work), 404
   `unsupported`. A file by path only from this machine (socket, loopback).
+- `nodus-guard agent --client <fingerprint>…`: transport T3 (B2 PR 263), the analysis
+  node. It drives a B2 node through `b2 mcp --allow-send` (`--b2`, `--b2-dir`), reads
+  the private messages `b2-ai/2 {…}` of the listed nodes (`--client`, or
+  `--any-client`), puts numbered parts back together, takes the file a request names
+  (`b2_file`), answers through the same service as T2, in parts of at most 255 bytes,
+  then erases the request, the answer and the received file from the node (unless
+  `--keep-messages`; the file needs B2 0.33 or later).
 - `nodus-guard capabilities`: the capabilities (version 2): the categories checked on a
   text, the models, the functions, the languages tried (`--languages`), `remote`. Same
   options as `screen`.
