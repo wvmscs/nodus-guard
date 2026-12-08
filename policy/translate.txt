@@ -10,4 +10,4 @@ Answer with one JSON object and nothing else:
 {"from": "<code>", "text": "<translation>"}
 
 - from: the ISO 639-1 code (lower case) of the language of the message.
-- text: the translation.
+- text: the translation, without the marks <<< and >>>.

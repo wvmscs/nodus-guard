@@ -169,12 +169,22 @@ fn read_code(v: &Value, field: &str) -> Result<String, String> {
         .ok_or_else(|| format!("model: no language code in {field}"))
 }
 
+/// A text of the answer. Some small models copy the marks around the message
+/// (`<<<`, `>>>`): they are taken off.
 fn read_text(v: &Value, field: &str) -> Result<String, String> {
-    v.get(field)
+    let t = v
+        .get(field)
         .and_then(Value::as_str)
-        .filter(|t| !t.trim().is_empty())
-        .map(str::to_owned)
-        .ok_or_else(|| format!("model: no {field}"))
+        .ok_or_else(|| format!("model: no {field}"))?;
+    let t = t.trim();
+    let t = match t.strip_prefix("<<<").and_then(|t| t.strip_suffix(">>>")) {
+        Some(inner) => inner.trim(),
+        None => t,
+    };
+    if t.is_empty() {
+        return Err(format!("model: no {field}"));
+    }
+    Ok(t.to_owned())
 }
 
 /// The JSON object of an answer, even wrapped in text or a code block.
@@ -363,8 +373,10 @@ mod tests {
         let system = h.join().unwrap()["messages"][0]["content"].clone();
         assert!(system.as_str().unwrap().contains("own\nlanguage. Do not"));
 
-        let (t, _h) = server(r#"{"text":"Bonjour."}"#);
-        assert!(t.correct(&correct("Bonjour.")).unwrap().doubts.is_empty());
+        let (t, _h) = server(r#"{"text":"<<<\nBonjour.\n>>>"}"#);
+        let a = t.correct(&correct("Bonjour.")).unwrap();
+        assert_eq!(a.text, "Bonjour.");
+        assert!(a.doubts.is_empty());
         let (t, _h) = server(r#"{"text":"x","doubts":[{"passage":"x"}]}"#);
         assert!(t.correct(&correct("x")).is_err(), "a doubt needs a note");
     }
@@ -468,7 +480,8 @@ mod tests {
                 t.correct(&correct(text))
                     .map(|a| format!("{} {:?}", a.text, a.doubts))
             });
-            if !r.is_ok_and(|a| a.contains(must)) {
+            // One form only, without the marks.
+            if !r.is_ok_and(|a| a.contains(must) && !a.contains("(e)") && !a.contains("<<<")) {
                 wrong.push(text.to_string());
             }
         }

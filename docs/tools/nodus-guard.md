@@ -40,7 +40,11 @@ JSON schemas only when asked.
 ## Metrics
 
 Version 1 (T1) exposes no metrics: the node sees the exit status (0: findings, 2: not
-analysed, the content stays hidden) and the duration. `nodus-guard capabilities` says
+analysed, the content stays hidden) and the duration. `language`, `translate` and
+`correct` exit with 0 (answer on standard output), 2 (no answer: model failed or answered
+badly, wrong version, text empty or longer than 8,000 characters; the reason on standard
+error) or 1 (wrong settings, such as no `--model-url`/`--model`, or a request over
+256 KiB). `nodus-guard capabilities` says
 what is checked. Planned at milestone J4: `GET /metrics` in OpenMetrics format and OTLP
 export (counts, durations per cascade step, load, memory, cloud calls and cost; never a
 content), see [`docs/ARCHITECTURE.md`](../ARCHITECTURE.md).
@@ -72,9 +76,15 @@ JSON schemas of `schema/` (checked by a test of `guard-wire`).
   (estimated from the model trials, not a load test; load tests come at milestone J4).
   An image with Gemma 4 on hiha: about 4 to 6 s, 13 s for the first one (the model
   loads); text and image models together need both in GPU memory.
-- Language, translation, correction: one call to the text model each, texts of 8,000
-  characters at most; a translation's answer is about as long as the text, so allow
-  more time for long texts (`--model-timeout-s`).
+- Language, translation, correction: one call to the text model each (none for a
+  translation into the language of the text), texts of 8,000 characters at most.
+  Network (computed): the prompt (about 1 KB) plus the text, and back an answer about as
+  long as the text: up to about 25 KB each way for 8,000 Latin characters, about 50 KB
+  in Arabic or Cyrillic (2 bytes a character). Memory (computed): the request is read
+  whole, at most 256 KiB, so the program stays under a few MB. Time: the model writes
+  the whole answer, so a translation or a correction takes about as long as writing the
+  text (on hiha with Qwen 3.5: see the measures of the model trial, workflow `Model
+  trial`); allow a longer `--model-timeout-s` for long texts.
 - Images: use `--vision-model gemma4` (the best of six models tried on hiha). The text
   call and the image call run one after the other, each within `--model-timeout-s`: set
   the node's `timeout_s` to at least twice `--model-timeout-s` (60 s with the default).

@@ -340,6 +340,22 @@ fn stdin() -> Result<Vec<u8>> {
     Ok(input)
 }
 
+/// The largest request of language, translation or correction: 8,000 characters, even
+/// written as JSON escapes (`\uXXXX`, 6 bytes each), fit with room to spare.
+const MAX_TEXT_REQUEST: u64 = 256 * 1024;
+
+/// A request of language, translation or correction; a larger one is refused unread.
+fn text_stdin() -> Result<Vec<u8>> {
+    let mut input = Vec::new();
+    std::io::stdin()
+        .take(MAX_TEXT_REQUEST + 1)
+        .read_to_end(&mut input)?;
+    if input.len() as u64 > MAX_TEXT_REQUEST {
+        anyhow::bail!("request: more than {MAX_TEXT_REQUEST} bytes");
+    }
+    Ok(input)
+}
+
 fn main() -> ExitCode {
     match run() {
         Ok(code) => code,
@@ -359,15 +375,15 @@ fn run() -> Result<ExitCode> {
         }
         Command::Language => {
             let t = text_tools(&cli.model)?;
-            answer(text_function(&stdin()?, |r| t.language(r)))
+            answer(text_function(&text_stdin()?, |r| t.language(r)))
         }
         Command::Translate => {
             let t = text_tools(&cli.model)?;
-            answer(text_function(&stdin()?, |r| t.translate(r)))
+            answer(text_function(&text_stdin()?, |r| t.translate(r)))
         }
         Command::Correct => {
             let t = text_tools(&cli.model)?;
-            answer(text_function(&stdin()?, |r| t.correct(r)))
+            answer(text_function(&text_stdin()?, |r| t.correct(r)))
         }
         Command::Capabilities => {
             let (cascade, model, remote) = cascade(&cli.model)?;
