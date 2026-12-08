@@ -378,21 +378,11 @@ impl Agent {
         }
     }
 
-    /// Drops the parts and files that waited too long, and erases their messages and files.
+    /// Drops the parts and file names that waited too long, and erases their messages.
     fn purge(&self) {
-        let old: Vec<String> = match self.files.lock() {
-            Ok(mut f) => {
-                let old = f
-                    .values()
-                    .filter(|f| f.at.elapsed() >= TTL)
-                    .map(|f| f.id.clone())
-                    .collect();
-                f.retain(|_, f| f.at.elapsed() < TTL);
-                old
-            }
-            Err(_) => Vec::new(),
-        };
-        self.delete_files(old);
+        if let Ok(mut f) = self.files.lock() {
+            f.retain(|_, f| f.at.elapsed() < TTL);
+        }
         let gone = self
             .joiner
             .lock()
