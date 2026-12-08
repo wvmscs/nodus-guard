@@ -43,8 +43,9 @@ pub struct Part<'a> {
 pub const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
 
 /// Reads the file of a request into memory, never anywhere else.
-fn read_file(media: &MediaRef) -> Result<Vec<u8>, String> {
+fn read_file(media: &MediaRef, paths: bool) -> Result<Vec<u8>, String> {
     let data = match &media.source {
+        Source::Path(_) if !paths => return Err("file: no path from this client".into()),
         Source::Path(path) => {
             let size = std::fs::metadata(path)
                 .map_err(|e| format!("file: {e}"))?
@@ -56,14 +57,33 @@ fn read_file(media: &MediaRef) -> Result<Vec<u8>, String> {
         }
         Source::Data(b64) => {
             use base64::Engine;
+            // Checked before decoding: 4 characters of base64 for 3 bytes.
+            if b64.len() as u64 / 4 * 3 > MAX_FILE_BYTES + 2 {
+                return Err(format!("file: more than {MAX_FILE_BYTES} bytes"));
+            }
             base64::engine::general_purpose::STANDARD
                 .decode(b64)
                 .map_err(|_| "file: bad base64".to_string())?
         }
         Source::Blossom(_) => return Err("file: Blossom is not read yet".into()),
+        Source::B2File(_) => return Err("file: a B2 file is read by the analysis node".into()),
     };
     if data.is_empty() {
         return Err("file: empty".into());
+    }
+    if data.len() as u64 > MAX_FILE_BYTES {
+        return Err(format!("file: more than {MAX_FILE_BYTES} bytes"));
+    }
+    // The node gives the file's SHA-256: another file is not checked.
+    if !media.sha256.is_empty() {
+        use sha2::{Digest, Sha256};
+        let hex: String = Sha256::digest(&data)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        if !hex.eq_ignore_ascii_case(media.sha256.trim()) {
+            return Err("file: SHA-256 differs".into());
+        }
     }
     Ok(data)
 }
@@ -121,11 +141,23 @@ impl Detector for PersonalRules {
 /// The detectors, in the order they run.
 pub struct Cascade {
     detectors: Vec<Box<dyn Detector>>,
+    paths: bool,
 }
 
 impl Cascade {
     pub fn new(detectors: Vec<Box<dyn Detector>>) -> Cascade {
-        Cascade { detectors }
+        Cascade {
+            detectors,
+            paths: true,
+        }
+    }
+
+    /// The same cascade, but a file given by its path is not read: a client on another
+    /// machine must not make the service read the files of this one. Its categories stay
+    /// unchecked.
+    pub fn without_paths(mut self) -> Cascade {
+        self.paths = false;
+        self
     }
 
     /// What this build has: the rules without a model.
@@ -161,7 +193,7 @@ impl Cascade {
         let file_checked: Option<Vec<Category>> = req.media.as_ref().map(|m| {
             match media_of(&m.mime) {
                 Some(kind) if kind != Media::Text && !self.categories(kind).is_empty() => {
-                    match read_file(m) {
+                    match read_file(m, self.paths) {
                         Ok(data) => {
                             let part = Part {
                                 media: kind,
@@ -420,6 +452,21 @@ mod tests {
         // Unreadable: nothing checked on the file.
         let a = c.screen(&with_file(Source::Path("/no/such/file.png".into())));
         assert_eq!(a.unchecked, [Category::Nudity, Category::PersonalData]);
+        // The file's SHA-256 is checked.
+        let mut r = with_file(Source::Data("bnU=".into()));
+        r.media.as_mut().unwrap().sha256 =
+            "4d4e6c1d0f8a5ae09e75c3cfe3d0c2ad1ff4c6aa0f7d3c2e9a7d18df2f0b7f43".into();
+        assert_eq!(c.screen(&r).unchecked.len(), 2, "wrong SHA-256");
+        r.media.as_mut().unwrap().sha256 =
+            "3086CF468CCCA87CC7840E0755947526A039EEA35F486002D7F1C53D7C58686A".into();
+        assert!(c.screen(&r).unchecked.is_empty(), "right SHA-256");
+        // No path from a client of another machine.
+        let path = std::env::temp_dir().join(format!("nodus-guard-p{}.png", std::process::id()));
+        std::fs::write(&path, b"ok").unwrap();
+        let far = Cascade::new(vec![Box::new(PersonalRules), Box::new(Eye)]).without_paths();
+        let a = far.screen(&with_file(Source::Path(path.display().to_string())));
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(a.unchecked.len(), 2);
         // A sound: no detector reads it.
         let mut r = with_file(Source::Data("bnU=".into()));
         r.media.as_mut().unwrap().mime = "audio/ogg".into();

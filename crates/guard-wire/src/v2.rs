@@ -84,6 +84,9 @@ pub enum Source {
     Data(String),
     /// An encrypted file on Blossom (T3).
     Blossom(BlossomRef),
+    /// A file the node sent to the analysis node just before, as an ordinary B2 file
+    /// (T3): its name, as the analysis node receives it (B2 PR 263).
+    B2File(String),
 }
 
 /// A file on Blossom, encrypted like any B2 file.

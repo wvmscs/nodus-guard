@@ -76,6 +76,31 @@ Dans le réglage du nœud (transport T1, PR 193 de B2) :
 }
 ```
 
+## 5. Ou le lancer comme service (T2)
+
+Le service tourne en continu et répond en HTTP (PR 263 de B2). Sur l'ordinateur du nœud,
+une socket Unix suffit :
+
+```sh
+nodus-guard serve --listen unix:$HOME/.nodus-guard.sock \
+  --model-url http://127.0.0.1:11434/v1 --model qwen3.5 --no-think --vision-model gemma4
+```
+
+Réglage du nœud : `{"kind": "http", "address": "unix:/home/vous/.nodus-guard.sock", "timeout_s": 60}`.
+
+Pour le réseau du foyer, écoutez sur une adresse et donnez une clé au service et au
+nœud, dans la variable `B2_AI_KEY` :
+
+```sh
+B2_AI_KEY=<une longue clé au hasard> nodus-guard serve --listen [::]:8090 --model-url … --model …
+```
+
+Sans clé, le service refuse d'écouter sur le réseau. Un client d'une autre machine ne
+peut pas faire lire au service un fichier par son chemin (`source: path`) : les
+catégories du fichier restent non vérifiées ; il envoie le fichier lui-même
+(`source: data`). Pour changer un réglage, redémarrez le service : les modèles restent
+chargés dans Ollama.
+
 ## Réglages
 
 | Option | Sens |

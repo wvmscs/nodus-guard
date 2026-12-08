@@ -21,6 +21,13 @@ not yet). How to try it: [`docs/TRY.md`](../../docs/TRY.md).
   standard input, the answer on output; a failure: status 2, the reason on stderr. The
   prompts are the files `policy/language.txt`, `translate.txt`, `correct.txt` (built in;
   `--language-prompt`, `--translate-prompt`, `--correct-prompt` give others).
+- `nodus-guard serve --listen <point>`: transport T2 (version 2, B2 PR 263): HTTP/1 and
+  JSON on a Unix socket or an address and port. `GET /v2/capabilities`, `POST
+  /v2/screen`, `/v2/language`, `/v2/translate`, `/v2/correct`, `GET /metrics`
+  (OpenMetrics). Access key in `B2_AI_KEY` (`Authorization: Bearer`), required on a
+  network address unless `--no-key`. Errors: 400 `version`, 401 `key`, 413 `too_large`,
+  503 `busy` with `retry_after_s` (above `--max-parallel` requests at work), 404
+  `unsupported`. A file by path only from this machine (socket, loopback).
 - `nodus-guard capabilities`: the capabilities (version 2): the categories checked on a
   text, the models, the functions, the languages tried (`--languages`), `remote`. Same
   options as `screen`.

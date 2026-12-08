@@ -7,7 +7,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 The content screening program of B2: a node starts it once per content (`screen`,
 transport T1) and reads its findings. `language`, `translate` and `correct` work the same
-way, one version 2 request per process, with the text model. Criteria: [`criteria.toml`](criteria.toml).
+way, one version 2 request per process, with the text model. `serve` is the same service
+running all the time (transport T2, HTTP). Criteria: [`criteria.toml`](criteria.toml).
 
 ## Inputs
 
@@ -24,6 +25,10 @@ way, one version 2 request per process, with the text model. Criteria: [`criteri
   ignored), `--language-prompt`, `--translate-prompt`, `--correct-prompt` (defaults
   `policy/language.txt`, `translate.txt`, `correct.txt` built in) and `--languages` (the
   languages listed in the capabilities, default `fr,en,de,es,it,pt,ar`).
+- `serve`: the requests of HTTP clients (B2 nodes) on the listening point `--listen`
+  (`unix:/path`, or address and port), with the key of `B2_AI_KEY` when it is set; at
+  most `--max-parallel` requests at work (2), 64 connections, 30 s to send a request,
+  bodies up to 22.3 MiB (a file of 16 MiB in base64).
 - The file of a content (image): the path given by the node in the request (`file`,
   `mime`). It is read only when a vision model is set and its media type is `image/…`,
   at most 16 MiB, into memory; sound and video are not read.
@@ -35,9 +40,17 @@ the file or the requesting node. An image is read into memory, sent with the req
 (as its caption) to the model server (on another machine only with `--remote`), and
 dropped when the process ends. The findings go to standard output, a failure's reason
 (never the content) to standard error, and the process ends. `schema <dir>` writes the
-JSON schemas only when asked.
+JSON schemas only when asked. `serve` keeps in memory only counts and durations per
+operation and status (for `/metrics`), until it stops; each request is dropped once
+answered. With a Unix socket, the socket file stays at its path and is replaced at the
+next start.
 
 ## Metrics
+
+`serve`: `GET /metrics` (OpenMetrics, behind the key): `nodus_guard_requests_total` per
+operation and HTTP status, `nodus_guard_request_seconds_total` per operation,
+`nodus_guard_working` (requests at work). The journal (standard error) has one line per
+request: operation, status, duration. Never a content, a key or a client address.
 
 Version 1 (T1) exposes no metrics: the node sees the exit status (0: findings, 2: not
 analysed, the content stays hidden) and the duration. `language`, `translate` and
@@ -64,6 +77,11 @@ JSON schemas of `schema/` (checked by a test of `guard-wire`).
 
 ## Recommendations and estimates
 
+- `serve`: prefer a Unix socket on the node's computer; on the network, a long random
+  `B2_AI_KEY` (never `--no-key` outside a trial). Memory (computed): a few MB, plus about
+  4 times each file at work (at most `--max-parallel` at once, so about 140 MiB for two
+  files of 16 MiB); one thread per connection. A setting changes at the next start;
+  restarting takes about a second, the models stay loaded in Ollama.
 - Keep `--model-timeout-s` under the node's `timeout_s`; a timeout means "not analysed".
 - Run the model on the same machine; `--remote` sends the content away.
 - Disk: the program itself, a few MB; nothing grows.

@@ -17,6 +17,7 @@ on:
       - "crates/guard-engine/src/text.rs"
       - "policy/**"
       - "crates/nodus-guard/src/main.rs"
+      - "crates/nodus-guard/src/serve.rs"
       - ".github/workflows/model-trial.yml"
   workflow_dispatch:
     inputs:
@@ -83,3 +84,20 @@ jobs:
           echo '{"version":2,"id":"l1","text":"Vamos jogar futebol no sábado?"}' | guard language
           echo '{"version":2,"id":"t1","text":"Vamos jogar futebol no sábado?","to":"fr"}' | guard translate
           echo '{"version":2,"id":"c1","text":"Je sui allé o cinéma avec mes copin."}' | guard correct
+      - name: The T2 service, as a B2 node calls it
+        if: matrix.required
+        run: |
+          export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+          sock="$RUNNER_TEMP/nodus-guard.sock"
+          B2_AI_KEY=trial target/debug/nodus-guard serve --listen "unix:$sock" \
+            --model-url "$NODUS_GUARD_MODEL_URL" --model "$NODUS_GUARD_MODEL" --no-think &
+          pid=$!
+          trap 'kill $pid' EXIT
+          for _ in $(seq 50); do [ -S "$sock" ] && break; sleep 0.1; done
+          ask() { curl -sS --unix-socket "$sock" -H 'Authorization: Bearer trial' -w ' %{http_code} %{time_total}s\n' "$@"; }
+          ask http://x/v2/capabilities
+          ask -d '{"version":2,"type":"ai.screen","id":"s1","categories":["gambling","hate","personal_data","nudity"],"text":"Parie 50 € sur bet-gagnant.example"}' http://x/v2/screen
+          ask -d '{"version":2,"type":"ai.translate","id":"t1","text":"See you at the bus stop after school.","to":"fr"}' http://x/v2/translate
+          ask -d '{"version":1,"id":"v"}' http://x/v2/screen
+          curl -sS --unix-socket "$sock" -w ' %{http_code}\n' http://x/v2/capabilities
+          ask http://x/metrics

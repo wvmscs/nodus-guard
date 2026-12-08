@@ -145,6 +145,19 @@
             "blossom"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A file the node sent to the analysis node just before, as an ordinary B2 file\n(T3): its name, as the analysis node receives it (B2 PR 263).",
+          "properties": {
+            "b2_file": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "b2_file"
+          ],
+          "type": "object"
         }
       ]
     }
