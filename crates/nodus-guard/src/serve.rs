@@ -104,18 +104,62 @@ impl Service {
         }
     }
 
-    /// One request. `auth` is the `Authorization` header.
-    pub fn handle(&self, method: &str, path: &str, auth: Option<&str>, body: &[u8]) -> Response {
+    /// One request, as a connection gives it (tests). `auth` is the `Authorization`
+    /// header. A `POST` waits for no model: when `--max-parallel` requests are at work,
+    /// the answer is 503 at once.
+    #[cfg(test)]
+    fn handle(&self, method: &str, path: &str, auth: Option<&str>, body: &[u8]) -> Response {
         let start = Instant::now();
-        let op = operation(path);
+        if method == "POST" && !self.reserve() {
+            let r = busy();
+            self.record(path, r.status, start);
+            return r;
+        }
+        let r = self.answer(method, path, auth, body, start);
+        if method == "POST" {
+            self.release();
+        }
+        r
+    }
+
+    /// Takes a place among the `--max-parallel` requests at work.
+    fn reserve(&self) -> bool {
+        if self.working.fetch_add(1, Ordering::SeqCst) >= self.max_parallel {
+            self.working.fetch_sub(1, Ordering::SeqCst);
+            return false;
+        }
+        true
+    }
+
+    fn release(&self) {
+        self.working.fetch_sub(1, Ordering::SeqCst);
+    }
+
+    /// A request whose place is taken (for a `POST`).
+    fn answer(
+        &self,
+        method: &str,
+        path: &str,
+        auth: Option<&str>,
+        body: &[u8],
+        start: Instant,
+    ) -> Response {
         let response = self.route(method, path, auth, body);
-        let ms = start.elapsed().as_millis();
+        self.record(path, response.status, start);
+        response
+    }
+
+    /// One line in the journal and the metrics: operation, status, duration.
+    fn record(&self, path: &str, status: u16, start: Instant) {
+        let op = operation(path);
         if let Ok(mut m) = self.metrics.lock() {
-            *m.requests.entry((op, response.status)).or_default() += 1;
+            *m.requests.entry((op, status)).or_default() += 1;
             *m.seconds.entry(op).or_default() += start.elapsed().as_secs_f64();
         }
-        eprintln!("nodus-guard: {op} {} {ms} ms", response.status);
-        response
+        eprintln!(
+            "nodus-guard: {op} {status} {} ms",
+            start.elapsed().as_millis()
+        );
     }
 
     fn route(&self, method: &str, path: &str, auth: Option<&str>, body: &[u8]) -> Response {
@@ -128,7 +172,7 @@ impl Service {
         match (method, path) {
             ("GET", "/v2/capabilities") => Response::json(200, &self.capabilities),
             ("GET", "/metrics") => self.metrics(),
-            ("POST", "/v2/screen") => self.work(|| self.screen(body)),
+            ("POST", "/v2/screen") => self.screen(body),
             ("POST", "/v2/language") => self.text(body, "ai.language", |t, r| t.language(r)),
             ("POST", "/v2/translate") => self.text(body, "ai.translate", |t, r| t.translate(r)),
             ("POST", "/v2/correct") => self.text(body, "ai.correct", |t, r| t.correct(r)),
@@ -136,20 +180,6 @@ impl Service {
             | (_, "/v2/translate" | "/v2/correct") => Response::error(405, "method"),
             _ => Response::error(404, "unsupported"),
         }
-    }
-
-    /// Runs `f` when a model is free; else 503.
-    fn work(&self, f: impl FnOnce() -> Response) -> Response {
-        if self.working.fetch_add(1, Ordering::SeqCst) >= self.max_parallel {
-            self.working.fetch_sub(1, Ordering::SeqCst);
-            return Response::json(
-                503,
-                &json!({"error": "busy", "retry_after_s": RETRY_AFTER_S}),
-            );
-        }
-        let r = f();
-        self.working.fetch_sub(1, Ordering::SeqCst);
-        r
     }
 
     fn screen(&self, body: &[u8]) -> Response {
@@ -179,7 +209,7 @@ impl Service {
             Ok(r) => r,
             Err(e) => return e,
         };
-        self.work(|| match f(tools, &req) {
+        match f(tools, &req) {
             Ok(a) => Response::json(200, &a),
             Err(e) if e.starts_with("text: more than") => Response::error(413, "too_large"),
             Err(e) if e.starts_with("text:") || e.contains("not a language code") => {
@@ -190,7 +220,7 @@ impl Service {
                 eprintln!("nodus-guard: {kind}: {e}");
                 Response::error(500, "failed")
             }
-        })
+        }
     }
 
     fn metrics(&self) -> Response {
@@ -372,17 +402,34 @@ fn unix(_: &str) -> Result<Listener> {
 trait Stream: Read + Write + Send {}
 impl<T: Read + Write + Send> Stream for T {}
 
-/// Reads one request, answers it, closes.
-fn connection(mut s: Box<dyn Stream>, service: &Service, busy: bool) {
-    let response = if busy {
-        Response::json(
-            503,
-            &json!({"error": "busy", "retry_after_s": RETRY_AFTER_S}),
-        )
+fn busy() -> Response {
+    Response::json(
+        503,
+        &json!({"error": "busy", "retry_after_s": RETRY_AFTER_S}),
+    )
+}
+
+/// Reads one request, answers it, closes. The body of a `POST` is read only once its
+/// place among the requests at work is taken: memory stays bounded by `--max-parallel`.
+fn connection(mut s: Box<dyn Stream>, service: &Service, too_many: bool) {
+    let start = Instant::now();
+    let response = if too_many {
+        let r = busy();
+        service.record("", r.status, start);
+        r
     } else {
-        match read_request(&mut s) {
-            Ok(r) => service.handle(&r.method, &r.path, r.auth.as_deref(), &r.body),
-            Err(r) => r,
+        match read_request(&mut s, service) {
+            Ok(r) => {
+                let a = service.answer(&r.method, &r.path, r.auth.as_deref(), &r.body, start);
+                if r.method == "POST" {
+                    service.release();
+                }
+                a
+            }
+            Err((path, r)) => {
+                service.record(&path, r.status, start);
+                r
+            }
         }
     };
     let reason = match response.status {
@@ -414,7 +461,44 @@ struct Request {
     body: Vec<u8>,
 }
 
-fn read_request(s: &mut dyn Stream) -> Result<Request, Response> {
+/// A request, or the answer to give at once (with the path, for the journal). A `POST`
+/// that is read has its place taken: the caller releases it.
+fn read_request(s: &mut dyn Stream, service: &Service) -> Result<Request, (String, Response)> {
+    let mut path = String::new();
+    match read_head(s) {
+        Err(r) => Err((path, r)),
+        Ok((head, buf)) => {
+            path.clone_from(&head.path);
+            if head.method == "POST" && !service.reserve() {
+                return Err((path, busy()));
+            }
+            match read_body(s, buf, head.length) {
+                Ok(body) => Ok(Request {
+                    method: head.method,
+                    path: head.path,
+                    auth: head.auth,
+                    body,
+                }),
+                Err(r) => {
+                    if head.method == "POST" {
+                        service.release();
+                    }
+                    Err((path, r))
+                }
+            }
+        }
+    }
+}
+
+struct Head {
+    method: String,
+    path: String,
+    auth: Option<String>,
+    length: u64,
+}
+
+/// The head of a request, and the bytes of the body already read.
+fn read_head(s: &mut dyn Stream) -> Result<(Head, Vec<u8>), Response> {
     let bad = || Response::error(400, "request");
     let mut buf = Vec::with_capacity(4096);
     let mut chunk = [0u8; 4096];
@@ -463,7 +547,21 @@ fn read_request(s: &mut dyn Stream) -> Result<Request, Response> {
         .unwrap_or("")
         .into();
     let auth = header("authorization").map(str::to_owned);
-    let mut body = buf[head_end..].to_vec();
+    let rest = buf[head_end..].to_vec();
+    Ok((
+        Head {
+            method,
+            path,
+            auth,
+            length,
+        },
+        rest,
+    ))
+}
+
+fn read_body(s: &mut dyn Stream, mut body: Vec<u8>, length: u64) -> Result<Vec<u8>, Response> {
+    let bad = || Response::error(400, "request");
+    let mut chunk = [0u8; 4096];
     body.truncate(length as usize);
     let mut rest = (length as usize).saturating_sub(body.len());
     while rest > 0 {
@@ -475,12 +573,7 @@ fn read_request(s: &mut dyn Stream) -> Result<Request, Response> {
         body.extend_from_slice(&chunk[..take]);
         rest -= take;
     }
-    Ok(Request {
-        method,
-        path,
-        auth,
-        body,
-    })
+    Ok(body)
 }
 
 #[cfg(test)]
