@@ -11,6 +11,8 @@
 //! - `nodus-guard language`, `translate`, `correct`: language, translation and
 //!   correction of a text (version 2 messages, one per program, like T1), by the text
 //!   model.
+//! - `nodus-guard serve --listen <point>`: transport T2, a service over HTTP and JSON
+//!   (version 2), with the models kept loaded ([`serve`]).
 //! - `nodus-guard capabilities`: what the service can do (version 2).
 //! - `nodus-guard schema <dir>`: writes the JSON schema of every message.
 
@@ -26,6 +28,8 @@ use guard_engine::text::{Prompts, TextTools};
 use guard_engine::{Cascade, Detector, PersonalRules};
 use guard_wire::v2::{self, Capabilities, Function, Media, Model, ScreenRequest};
 use guard_wire::{schemas, v1};
+
+mod serve;
 
 /// Name of the service in its capabilities (decision D2, 2026-12-01).
 const SERVICE: &str = "nodus-guard";
@@ -107,6 +111,20 @@ enum Command {
     /// A text with its mistakes corrected, and the passages the model is not sure of
     /// (version 2).
     Correct,
+    /// Transport T2: serves the version 2 messages over HTTP until stopped.
+    Serve {
+        /// The listening point: `unix:/path`, or an address and port (`[::]:8090`,
+        /// `localhost:8090`; IPv6 first).
+        #[arg(long)]
+        listen: String,
+        /// Allows a listening point reachable from other machines without an access key
+        /// (`B2_AI_KEY`). Without it, the service refuses to start.
+        #[arg(long)]
+        no_key: bool,
+        /// Requests worked on at once; the others get 503 (busy).
+        #[arg(long, default_value_t = 2)]
+        max_parallel: usize,
+    },
     /// Prints the capabilities (version 2) in JSON.
     Capabilities,
     /// Writes the JSON schema of every message into a directory.
@@ -384,6 +402,42 @@ fn run() -> Result<ExitCode> {
         Command::Correct => {
             let t = text_tools(&cli.model)?;
             answer(text_function(&text_stdin()?, |r| t.correct(r)))
+        }
+        Command::Serve {
+            listen,
+            no_key,
+            max_parallel,
+        } => {
+            let (cascade, models, remote) = cascade(&cli.model)?;
+            let caps = capabilities(&cascade, models, remote, &cli.model.languages);
+            let tools = match cli.model.model_url {
+                Some(_) => Some(text_tools(&cli.model)?),
+                None => None,
+            };
+            let key = std::env::var(serve::KEY_ENV).ok().filter(|k| !k.is_empty());
+            let listener = serve::Listener::bind(&listen)?;
+            let local = listener.local();
+            if !local && key.is_none() && !no_key {
+                anyhow::bail!(
+                    "{} is reachable from other machines: set {} (or add --no-key)",
+                    listener.describe(),
+                    serve::KEY_ENV
+                );
+            }
+            // A client of another machine gives no path of this one.
+            let cascade = if local {
+                cascade
+            } else {
+                cascade.without_paths()
+            };
+            eprintln!(
+                "nodus-guard: T2 on {} ({}key)",
+                listener.describe(),
+                if key.is_some() { "" } else { "no " }
+            );
+            let service = serve::Service::new(cascade, caps, tools, key, max_parallel);
+            listener.serve(std::sync::Arc::new(service))?;
+            Ok(ExitCode::SUCCESS)
         }
         Command::Capabilities => {
             let (cascade, model, remote) = cascade(&cli.model)?;

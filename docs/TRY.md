@@ -76,6 +76,30 @@ In the node's setting (transport T1, B2 PR 193):
 }
 ```
 
+## 5. Or run it as a service (T2)
+
+The service keeps running and answers over HTTP (B2 PR 263). On the node's computer, a
+Unix socket is enough:
+
+```sh
+nodus-guard serve --listen unix:$HOME/.nodus-guard.sock \
+  --model-url http://127.0.0.1:11434/v1 --model qwen3.5 --no-think --vision-model gemma4
+```
+
+Node setting: `{"kind": "http", "address": "unix:/home/you/.nodus-guard.sock", "timeout_s": 60}`.
+
+For the home network, listen on an address and give a key to the service and to the
+node, in the variable `B2_AI_KEY`:
+
+```sh
+B2_AI_KEY=<a long random key> nodus-guard serve --listen [::]:8090 --model-url … --model …
+```
+
+Without a key, the service refuses to listen on the network. A client of another
+machine cannot make the service read a file by its path (`source: path`): the file's
+categories stay unchecked; it sends the file itself (`source: data`). To change a
+setting, restart the service: the models stay loaded in Ollama.
+
 ## Settings
 
 | Option | Meaning |

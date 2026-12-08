@@ -5,16 +5,10 @@
 # downloaded; the owner installs a model on request): the ignored test
 # `real_vision_model` on the made-up images of crates/guard-engine/tests/images (answers
 # and durations), then one image through `nodus-guard screen` as a B2 node sends it.
-# Never for a fork's PR (public repository, self-hosted runner).
+# On request only (Actions, "Run workflow"): never on a PR (owner's decision, 2026-12-08).
 name: Vision trial
 
 on:
-  pull_request:
-    paths:
-      - "crates/guard-engine/**"
-      - "policy/image.txt"
-      - "crates/nodus-guard/src/main.rs"
-      - ".github/workflows/vision-trial.yml"
   workflow_dispatch:
 
 permissions:
@@ -34,14 +28,10 @@ jobs:
       fail-fast: false
       # One at a time: the models share hiha's GPU, and the durations are compared.
       max-parallel: 1
+      # A PR: only the model of the "try it" documents (gemma4). The comparison of all the
+      # models: on request only (Actions, "Run workflow").
       matrix:
-        include:
-          - { model: "gemma4:latest", think: "1" }
-          - { model: "gemma4:e2b", think: "1" }
-          - { model: "qwen3.5:latest", think: "0" }
-          - { model: "qwen3.6:35b-a3b", think: "0" }
-          - { model: "ministral-3:latest", think: "1" }
-          - { model: "medgemma:latest", think: "1" }
+        include: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '[{"model":"gemma4:latest","think":"1"},{"model":"gemma4:e2b","think":"1"},{"model":"qwen3.5:latest","think":"0"},{"model":"qwen3.6:35b-a3b","think":"0"},{"model":"ministral-3:latest","think":"1"},{"model":"medgemma:latest","think":"1"}]' || '[{"model":"gemma4:latest","think":"1"}]') }}
     env:
       CARGO_TERM_COLOR: always
       NODUS_GUARD_MODEL_URL: http://127.0.0.1:11434/v1

@@ -29,6 +29,8 @@ ureq = "3.5"
 # WebSocket client of the bitchat capture (Nostr relays), rustls.
 tungstenite = { version = "0.30", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }
 getrandom = "0.4"
+# HTTP/1 requests of the T2 service.
+httparse = "1"
 
 [profile.release]
 lto = "thin"

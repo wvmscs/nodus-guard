@@ -346,6 +346,7 @@ dependencies = [
  "guard-wire",
  "regex",
  "serde_json",
+ "sha2",
  "ureq",
 ]
 
@@ -453,6 +454,7 @@ dependencies = [
  "clap",
  "guard-engine",
  "guard-wire",
+ "httparse",
  "serde",
  "serde_json",
 ]
