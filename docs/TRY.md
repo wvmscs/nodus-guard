@@ -118,8 +118,8 @@ drives a B2 node of its own, on the same machine, through `b2 mcp --allow-send`.
    `{"kind": "agent", "fingerprint": "<fingerprint of the analysis node>", "timeout_s": 120}`.
 
 Once the answer is sent, nodus-guard erases the request and the answer from the analysis
-node. B2 cannot erase a received file yet: the images stay in the files folder of the
-analysis node (request to NodusRetis).
+node. It deletes each received file as soon as it has read it (`b2_delete_files`,
+B2 0.33 or later).
 
 ## Settings
 

@@ -146,7 +146,7 @@ enum Command {
         /// Requests worked on at once; the others get `busy`.
         #[arg(long, default_value_t = 2)]
         max_parallel: usize,
-        /// Keeps the requests and answers in the B2 node (trials only).
+        /// Keeps the requests, answers and received files in the B2 node (trials only).
         #[arg(long)]
         keep_messages: bool,
     },

@@ -12,7 +12,8 @@
 //!
 //! Only the nodes the operator lists (`--client`) are served, unless `--any-client`.
 //! The requests and the answers are erased from the node once answered
-//! (`b2_delete_messages`); nothing is written by nodus-guard. The journal holds the
+//! (`b2_delete_messages`), and a received file once read (`b2_delete_files`, B2 0.33);
+//! nothing is written by nodus-guard. The journal holds the
 //! operation, the status and the duration.
 
 use std::collections::HashMap;
@@ -366,11 +367,32 @@ impl Agent {
         }
     }
 
-    /// Drops the parts and file names that waited too long, and erases their messages.
-    fn purge(&self) {
-        if let Ok(mut f) = self.files.lock() {
-            f.retain(|_, f| f.at.elapsed() < TTL);
+    /// Deletes received files from the node's folder (`b2_delete_files`), unless
+    /// `--keep-messages`.
+    fn delete_files(&self, ids: Vec<String>) {
+        if self.keep || ids.is_empty() {
+            return;
         }
+        if let Err(e) = self.b2.call("b2_delete_files", json!({"ids": ids})) {
+            eprintln!("nodus-guard: files not deleted: {e}");
+        }
+    }
+
+    /// Drops the parts and files that waited too long, and erases their messages and files.
+    fn purge(&self) {
+        let old: Vec<String> = match self.files.lock() {
+            Ok(mut f) => {
+                let old = f
+                    .values()
+                    .filter(|f| f.at.elapsed() >= TTL)
+                    .map(|f| f.id.clone())
+                    .collect();
+                f.retain(|_, f| f.at.elapsed() < TTL);
+                old
+            }
+            Err(_) => Vec::new(),
+        };
+        self.delete_files(old);
         let gone = self
             .joiner
             .lock()
@@ -429,7 +451,9 @@ impl Agent {
             }
             std::thread::sleep(Duration::from_millis(200));
         };
-        let Ok(r) = self.b2.call("b2_file", json!({"id": id})) else {
+        let r = self.b2.call("b2_file", json!({"id": &id}));
+        self.delete_files(vec![id]);
+        let Ok(r) = r else {
             return;
         };
         let block = r.pointer("/content/1");
@@ -645,7 +669,11 @@ mod tests {
             "media": {"mime": "image/png", "size": 2, "sha256": "", "source": {"b2_file": "r2-a.png"}}});
         a.fetch_file(&fp, &mut v);
         assert_eq!(v["media"]["source"], json!({"data": "bnU="}));
-        assert!(b2.calls.lock().unwrap().iter().any(|(t, _)| t == "b2_file"));
+        let calls = b2.calls.lock().unwrap();
+        assert!(calls.iter().any(|(t, _)| t == "b2_file"));
+        assert!(calls
+            .iter()
+            .any(|(t, a)| t == "b2_delete_files" && a["ids"] == json!(["1764-3f9a-r2-a.png"])));
     }
 
     #[test]

@@ -33,7 +33,8 @@ not yet). How to try it: [`docs/TRY.md`](../../docs/TRY.md).
   the private messages `b2-ai/2 {…}` of the listed nodes (`--client`, or
   `--any-client`), puts numbered parts back together, takes the file a request names
   (`b2_file`), answers through the same service as T2, in parts of at most 255 bytes,
-  then erases the request and the answer from the node (unless `--keep-messages`).
+  then erases the request, the answer and the received file from the node (unless
+  `--keep-messages`; the file needs B2 0.33 or later).
 - `nodus-guard capabilities`: the capabilities (version 2): the categories checked on a
   text, the models, the functions, the languages tried (`--languages`), `remote`. Same
   options as `screen`.

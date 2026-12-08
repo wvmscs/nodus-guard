@@ -120,8 +120,8 @@ pilote un nœud B2 à lui, sur la même machine, par `b2 mcp --allow-send`.
    `{"kind": "agent", "fingerprint": "<empreinte du nœud d'analyse>", "timeout_s": 120}`.
 
 Une fois la réponse envoyée, nodus-guard efface du nœud d'analyse la demande et la
-réponse. B2 ne sait pas encore effacer un fichier reçu : les images restent dans le
-dossier des fichiers du nœud d'analyse (demande à NodusRetis).
+réponse. Il efface chaque fichier reçu dès qu'il l'a lu (`b2_delete_files`, B2 0.33
+ou plus récent).
 
 ## Réglages
 

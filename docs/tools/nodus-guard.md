@@ -63,9 +63,8 @@ received files, 10 minutes at most, and the last event number, until it stops. O
 request is answered, it erases the request's and the answer's messages from the B2 node
 (`b2_delete_messages`; `--keep-messages` keeps them, for trials); it erases too the
 `b2-ai/2` messages of a node not listed, of an unknown type, and the parts dropped after
-10 minutes. The B2 node keeps the
-received files in its files folder: B2 has no tool to erase them yet (request to
-NodusRetis).
+10 minutes. It deletes each received file from the B2 node's files folder once read,
+or after 10 minutes if no request names it (`b2_delete_files`, B2 0.33 or later).
 
 ## Metrics
 
@@ -116,10 +115,12 @@ cascade step, load, memory, cloud calls and cost; never a content), see
 - `agent` erases from the B2 node the private messages of each request and of its answer
   (`b2_delete_messages`), also the messages of nodes that are not listed and of expired
   requests. `--keep-messages` turns this off, for a test only.
-- Limit: the B2 node keeps the files it receives (up to 1 MiB each) in its own folder, and
-  `b2 mcp` has no tool to delete them. They grow until a panic wipe of the node. A request
-  to NodusRetis asks for such a tool. Until then, the operator empties the node's files
-  folder by hand.
+- `agent` deletes from the B2 node's files folder each file a listed node sent (up to
+  1 MiB): at once when read, or after 10 minutes if no request names it
+  (`b2_delete_files`). `--keep-messages` turns this off too. Limit: a file of a node not
+  listed is not deleted, since it may not be a request; it stays until the operator
+  deletes it. A B2 node older than 0.33 has no `b2_delete_files`: the files stay, and
+  the journal says "files not deleted".
 - Formats of what the program exchanges: JSON messages of `guard-wire`, described by the
   JSON schemas of `schema/` (checked by a test of `guard-wire`); T3 lines follow
   `b2-ai/2` of B2.
