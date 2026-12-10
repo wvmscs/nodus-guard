@@ -18,11 +18,11 @@ Les consignes communes à tous les agents sont dans `AGENTS.md`, importé ici :
 - Avant de pousser, en session cloud : `cargo fmt --all -- --check`, `cargo clippy
   --workspace --all-targets -- -D warnings` et `cargo test -p <crate>` pour chaque crate
   modifié (plus `reuse lint` si un fichier est ajouté). Le T0 complet tourne sur hiha
-  (workflow `Qualification`, lancé par la PR). Avant une fusion dans `main` : T0 vert sur
+  (workflow `Qualification`, lancé à la main, une fois la PR finie). Avant une fusion dans `main` : T0 vert sur
   hiha.
 - **Session cloud** : hiha n'est pas joignable directement ; passe par le workflow
   `Qualification` et lis ses journaux.
-- Descriptions de PR en français, style STE, pour un humain.
+- Titres et descriptions de PR en anglais simple (style STE), pour un humain.
 - Outil durable ajouté ou changé (binaire, commande `xtask`, script, service systemd) :
   avant de pousser, lance l'agent `tool-quality` (`.claude/agents/tool-quality.md`) et
   corrige sa fiche dans `docs/tools/`. Un script jetable va dans un dossier `scratch/`.

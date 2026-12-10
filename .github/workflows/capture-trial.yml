@@ -3,27 +3,28 @@
 #
 # Trial of the bitchat capture on hiha: a 6-minute survey of every relay, then a 6-minute
 # capture of the busiest geohash, in a temporary directory deleted at the end. Prints
-# counts only, never a message text. Runs when the capture changes, never for a fork's PR
-# (public repository, self-hosted runner).
+# counts only, never a message text. Started by hand only (public repository,
+# self-hosted runner).
 name: Capture trial
 
 on:
-  pull_request:
-    paths:
-      - "crates/guard-capture/**"
-      - ".github/workflows/capture-trial.yml"
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Commit or branch to try
+        default: main
+        required: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: capture-trial-${{ github.event.pull_request.number }}
+  group: capture-trial-${{ inputs.ref }}
   cancel-in-progress: true
 
 jobs:
   trial:
     name: capture trial (hiha)
-    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, hiha, nodus-guard]
     timeout-minutes: 30
     env:
@@ -31,7 +32,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ inputs.ref }}
       - name: Build
         run: |
           export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"

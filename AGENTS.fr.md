@@ -44,9 +44,13 @@ réutilise des crates. **Dépôt public.**
 
 ## Développement et qualification
 
-- T0 sur hiha pour chaque PR de ce dépôt (workflow `Qualification`, runner auto-hébergé,
-  étiquettes `hiha` et `nodus-guard`). Aucun runner GitHub hébergé. **Jamais pour une PR
-  venant d'un fork** : le dépôt est public, et le runner exécuterait son code.
+- En session cloud : `cargo fmt`, `cargo clippy -D warnings`, `reuse lint` et
+  `cargo test -p` des crates modifiées.
+- **Tout workflow est lancé à la main** (`workflow_dispatch`), jamais par une PR : le dépôt
+  est public, et un runner auto-hébergé exécute le code qu'il contrôle. Un T0 (workflow
+  `Qualification`) par PR, quand la PR est finie ; un lancement à la fois. Aucun runner
+  GitHub hébergé.
+- Une PR reste en brouillon tant que l'agent y travaille.
 - Rien n'est compilé sur le Mac du propriétaire sans son accord, à chaque fois.
 - Le propriétaire fusionne dans `main`, après un T0 vert sur hiha.
 - Aucun binaire ni release sans demande explicite du propriétaire.
