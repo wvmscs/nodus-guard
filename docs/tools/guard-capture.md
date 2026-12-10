@@ -5,7 +5,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 # nodus-guard-capture: tool sheet
 
-Text sample of public bitchat location channels for the bench (decision D11), on the lab machine
+Text sample of public bitchat `geo:` channels for the bench (decision D11), on the lab machine
 only. Criteria: [`criteria.toml`](criteria.toml).
 
 ## Inputs

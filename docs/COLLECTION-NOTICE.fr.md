@@ -22,7 +22,7 @@ ci-dessus, ou un message à son auteur.
 
 ## Source
 
-Messages publics des canaux de lieu (« geohash ») de l'application bitchat, diffusés par
+Messages publics des canaux `geo:<geohash>` de l'application bitchat, diffusés par
 leurs auteurs à tout le monde sur des relais Nostr publics. Seul le texte est lu. Aucune
 image n'est prise, aucun lien n'est suivi, aucun compte n'est contacté.
 

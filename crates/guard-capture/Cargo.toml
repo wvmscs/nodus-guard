@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 [package]
 name = "guard-capture"
-description = "Text sample of public bitchat geohash channels, for the bench of nodus-guard"
+description = "Text sample of public bitchat `geo:` channels, for the bench of nodus-guard"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

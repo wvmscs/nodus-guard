@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 William VITAL, FR (wvmscs)
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! `nodus-guard-capture`: a text sample of public bitchat location channels, for the
+//! `nodus-guard-capture`: a text sample of public bitchat `geo:` channels, for the
 //! bench (decision D11, `docs/BITCHAT-SAMPLE.md`). Runs on the lab machine only.
 //!
 //! - `survey`: listens to every relay of bitchat's list and counts, per geohash, the
@@ -28,7 +28,7 @@ use crate::listen::{now, Subscription};
 #[command(
     name = "nodus-guard-capture",
     version,
-    about = "Text sample of public bitchat location channels"
+    about = "Text sample of public bitchat geo: channels"
 )]
 struct Cli {
     #[command(subcommand)]
