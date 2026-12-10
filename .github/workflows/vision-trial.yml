@@ -15,23 +15,26 @@ permissions:
   contents: read
 
 concurrency:
-  group: vision-trial-${{ github.event.pull_request.number || github.ref }}
+  group: vision-trial-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   trial:
     name: vision trial (${{ matrix.model }})
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, hiha, nodus-guard]
     timeout-minutes: 30
     strategy:
       fail-fast: false
       # One at a time: the models share hiha's GPU, and the durations are compared.
       max-parallel: 1
-      # A PR: only the model of the "try it" documents (gemma4). The comparison of all the
-      # models: on request only (Actions, "Run workflow").
       matrix:
-        include: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '[{"model":"gemma4:latest","think":"1"},{"model":"gemma4:e2b","think":"1"},{"model":"qwen3.5:latest","think":"0"},{"model":"qwen3.6:35b-a3b","think":"0"},{"model":"ministral-3:latest","think":"1"},{"model":"medgemma:latest","think":"1"}]' || '[{"model":"gemma4:latest","think":"1"}]') }}
+        include:
+          - { model: "gemma4:latest", think: "1" }
+          - { model: "gemma4:e2b", think: "1" }
+          - { model: "qwen3.5:latest", think: "0" }
+          - { model: "qwen3.6:35b-a3b", think: "0" }
+          - { model: "ministral-3:latest", think: "1" }
+          - { model: "medgemma:latest", think: "1" }
     env:
       CARGO_TERM_COLOR: always
       NODUS_GUARD_MODEL_URL: http://127.0.0.1:11434/v1
@@ -40,7 +43,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.ref }}
+          ref: ${{ github.ref }}
       - name: Images against the model
         # The models are compared: a wrong answer is a warning, not a failure.
         run: |
