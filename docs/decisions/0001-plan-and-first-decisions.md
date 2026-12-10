@@ -33,7 +33,7 @@ lives in its own repository, next to ouroboros-rs, to share its crates and its a
 | D8 | ffmpeg in the "full" pack | Yes |
 | D9 | Reference machines | The lab machine; a Windows PC and the owner's Mac when allowed |
 | D10 | Reports | `#ouroboros-dev`, prefix `[guard]` |
-| D11 | Text of public bitchat geohash channels for the test set | Public messages given freely by their authors; stored on the lab machine, not encrypted; how to pick the busiest geohashes: to be proposed |
+| D11 | Text of public bitchat `geo:` channels for the test set | Public messages given freely by their authors; stored on the lab machine, not encrypted; how to pick the busiest geohashes: to be proposed |
 
 Other choices: macOS on Apple Silicon only (five targets); a
 cloud provider under contract is allowed when the machine is too weak ("light + cloud"

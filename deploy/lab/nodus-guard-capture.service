@@ -5,7 +5,7 @@
 # %h/nodus-guard-data/geohashes (one option per geohash: --geohash u09tv ...).
 # Install: docs/CAPTURE.md.
 [Unit]
-Description=nodus-guard: text sample of bitchat location channels
+Description=nodus-guard: text sample of bitchat geo: channels
 After=network-online.target
 
 [Service]

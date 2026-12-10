@@ -21,7 +21,7 @@ or a message to its author.
 
 ## Source
 
-Public messages of bitchat's location channels ("geohash"), broadcast by their authors to
+Public messages of bitchat's `geo:<geohash>` channels, broadcast by their authors to
 everyone on public Nostr relays. Only the text is read. No image is taken, no link is
 followed, no account is contacted.
 

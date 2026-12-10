@@ -5,7 +5,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 # guard-capture (`nodus-guard-capture`)
 
-Text sample of public bitchat location channels, for the bench (decision D11). Runs on
+Text sample of public bitchat `geo:` channels, for the bench (decision D11). Runs on
 the lab machine only. How to run it: [`docs/CAPTURE.md`](../../docs/CAPTURE.md).
 
 ## Features

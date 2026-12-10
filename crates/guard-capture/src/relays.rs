@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 William VITAL, FR (wvmscs)
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The relays of bitchat's location channels.
+//! The relays of bitchat's `geo:` channels.
 //!
 //! bitchat sends the messages of a geohash to the 5 relays closest to the geohash's
 //! centre, from its list `relays/online_relays_gps.csv` (ties broken by host, so that

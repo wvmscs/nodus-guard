@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 William VITAL, FR (wvmscs)
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Which location channels are busy: counts only, per geohash. No text and no key is
+//! Which `geo:` channels are busy: counts only, per geohash. No text and no key is
 //! written; keys are held in memory, hashed, to count distinct authors.
 
 use std::collections::{BTreeMap, HashSet};

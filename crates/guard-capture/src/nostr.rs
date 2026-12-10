@@ -2,16 +2,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The part of Nostr the capture needs: a subscription, and the events of bitchat's
-//! location channels (kind 20000: a message; kind 20001: a presence, empty).
+//! `geo:` channels (kind 20000: a message; kind 20001: a presence, empty).
 //!
 //! Signatures are not checked: the sample counts and reads messages, it trusts none.
 
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-/// A message of a location channel.
+/// A message of a `geo:` channel.
 pub const MESSAGE: u32 = 20000;
-/// A presence in a location channel (empty content).
+/// A presence in a `geo:` channel (empty content).
 pub const PRESENCE: u32 = 20001;
 
 /// An event, as a relay sends it.

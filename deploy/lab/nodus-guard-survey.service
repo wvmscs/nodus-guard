@@ -1,10 +1,10 @@
 # SPDX-FileCopyrightText: 2026 William VITAL, FR (wvmscs)
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Survey of bitchat's location channels on the lab machine: 48 hours, counts only.
+# Survey of bitchat's geo: channels on the lab machine: 48 hours, counts only.
 # Install: docs/CAPTURE.md.
 [Unit]
-Description=nodus-guard: survey of bitchat location channels (counts only)
+Description=nodus-guard: survey of bitchat geo: channels (counts only)
 After=network-online.target
 
 [Service]

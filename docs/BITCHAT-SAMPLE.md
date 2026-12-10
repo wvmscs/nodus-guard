@@ -3,7 +3,7 @@ SPDX-FileCopyrightText: 2026 William VITAL, FR (wvmscs)
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 
-# Text sample from public bitchat geohash channels (decision D11)
+# Text sample from public bitchat `geo:` channels (decision D11)
 
 Real chat text for the bench, mostly to measure false positives (safe messages hidden by
 mistake). Public messages, given freely by their authors. How to run
