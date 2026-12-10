@@ -5,25 +5,25 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 # CLAUDE.md
 
-Les consignes communes à tous les agents sont dans `AGENTS.md`, importé ici :
+The rules common to all agents are in `AGENTS.md`, imported here:
 
 @AGENTS.md
 
-## Propre à Claude Code
+## Specific to Claude Code
 
-- Réponds au propriétaire en français.
-- Compilation libre dans l'environnement de développement (session cloud, runner du labo) pour la
-  mission confiée, sans abus. **Jamais de compilation sur le Mac du propriétaire** sans son
-  accord à chaque fois. **Aucun runner GitHub hébergé** : tout tourne sur le runner du labo.
-- Avant de pousser, en session cloud : `cargo fmt --all -- --check`, `cargo clippy
-  --workspace --all-targets -- -D warnings` et `cargo test -p <crate>` pour chaque crate
-  modifié (plus `reuse lint` si un fichier est ajouté). Le T0 complet tourne sur le runner du labo
-  (workflow `Qualification`, lancé à la main, une fois la PR finie). Avant une fusion dans `main` : T0 vert sur
-  le runner du labo.
-- **Session cloud** : la machine du labo n'est pas joignable directement ; passe par le workflow
-  `Qualification` et lis ses journaux.
-- Titres et descriptions de PR en anglais simple (style STE), pour un humain.
-- Outil durable ajouté ou changé (binaire, commande `xtask`, script, service systemd) :
-  avant de pousser, lance l'agent `tool-quality` (`.claude/agents/tool-quality.md`) et
-  corrige sa fiche dans `docs/tools/`. Un script jetable va dans un dossier `scratch/`.
-- Le reporting du projet va dans le canal Slack `#ouroboros-dev`, préfixe `[guard]`.
+- Answer the owner in French.
+- Compile freely in the development environment (cloud session, lab runner) for the
+  given task, without abuse. **Never compile on the owner's Mac** without the owner's
+  agreement each time. **No GitHub-hosted runner**: everything runs on the lab runner.
+- Before a push, in the cloud session: `cargo fmt --all -- --check`, `cargo clippy
+  --workspace --all-targets -- -D warnings` and `cargo test -p <crate>` for each changed
+  crate (and `reuse lint` when a file is added). The full T0 runs on the lab runner
+  (workflow `Qualification`, started by hand, once the PR is complete). Before a merge into
+  `main`: a green T0 on the lab runner.
+- **Cloud session**: the lab machine is not reachable directly; use the workflow
+  `Qualification` and read its logs.
+- PR titles and descriptions in simple English (STE style), for a human.
+- A durable tool added or changed (binary, `xtask` command, script, systemd service):
+  before a push, run the agent `tool-quality` (`.claude/agents/tool-quality.md`) and correct
+  its sheet in `docs/tools/`. A throwaway script goes into a `scratch/` directory.
+- The project reports go to the Slack channel `#ouroboros-dev`, prefix `[guard]`.
