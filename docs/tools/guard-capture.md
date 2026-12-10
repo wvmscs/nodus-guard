@@ -63,7 +63,8 @@ hour` every hour, and `N old days deleted`. The workflow `Bitchat sample` prints
   geohash list.
 - Disk (computed): about 200 bytes per message line; at 1,000 messages a day, 0.2 MB a day,
   about 75 MB a year at most with 365 days kept. The survey's real counts give the rate.
-- Network: one WebSocket per relay (about 5 to 25 for the capture, the whole list for the
+- Network: direct, without Tor (exception: [`BITCHAT-SAMPLE.md`](../BITCHAT-SAMPLE.md),
+  rule 7). One WebSocket per relay (about 5 to 25 for the capture, the whole list for the
   survey), text events only, some KB/s at most; reconnection every 5 s to 5 min when a
   relay drops.
 - Processor: almost idle (one thread per relay). Memory: a few MB, plus about 50 bytes per

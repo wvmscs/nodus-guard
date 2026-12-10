@@ -47,3 +47,8 @@ Checked against the bitchat source on 2026-12-03 (`bitchat/Nostr/NostrProtocol.s
 5. A message that looks illegal is deleted at review.
 6. A notice states the purpose (research on content screening), the source, the
    pseudonymisation and the retention.
+7. **No Tor: an exception to the Tor rule of B2.** The capture tool connects to the
+   Nostr relays directly. Reason: it only reads public messages. It sends no message,
+   holds no key and has no identity, so Tor would protect no user. It runs on the lab
+   machine only, never in a B2 application. This is the only place that states the
+   exception.
