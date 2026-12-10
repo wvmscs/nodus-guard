@@ -5,7 +5,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 # nodus-guard-capture: tool sheet
 
-Text sample of public bitchat location channels for the bench (decision D11), on hiha
+Text sample of public bitchat location channels for the bench (decision D11), on the lab machine
 only. Criteria: [`criteria.toml`](criteria.toml).
 
 ## Inputs
@@ -14,7 +14,7 @@ only. Criteria: [`criteria.toml`](criteria.toml).
   file of `--relays`), plus bitchat's default relays.
 - `survey`: every relay of the list and the defaults, kinds 20000 (message) and 20001
   (presence), no geohash filter.
-- `capture`: for each geohash of `--geohash` (on hiha: the file
+- `capture`: for each geohash of `--geohash` (on the lab machine: the file
   `~/nodus-guard-data/geohashes`, written by the owner after the survey), the 5 relays
   closest to the geohash's centre, ties broken by host, as bitchat picks them; plus the
   defaults. Kind 20000 only, filtered by tag `g`. Each relay starts 60 s in the past.
@@ -40,11 +40,11 @@ hour` every hour, and `N old days deleted`. The workflow `Bitchat sample` prints
 
 ## Manual
 
-- How to run it on hiha: [`docs/CAPTURE.md`](../CAPTURE.md).
+- How to run it on the lab machine: [`docs/CAPTURE.md`](../CAPTURE.md).
 - Rules of the collection: [`docs/BITCHAT-SAMPLE.md`](../BITCHAT-SAMPLE.md); notice:
   [`docs/COLLECTION-NOTICE.md`](../COLLECTION-NOTICE.md).
 - Program: [`crates/guard-capture/README.md`](../../crates/guard-capture/README.md),
-  `nodus-guard-capture --help`; services: `deploy/hiha/*.service`.
+  `nodus-guard-capture --help`; services: `deploy/lab/*.service`.
 
 ## Data management
 
@@ -54,7 +54,7 @@ hour` every hour, and `N old days deleted`. The workflow `Bitchat sample` prints
   ids seen is in memory only and is never emptied: after a restart, messages of the last
   60 s may be written twice. No compaction.
 - Formats: JSON Lines in UTF-8, one file per geohash and per UTC day; the survey in JSON.
-- Stored on hiha only, not encrypted (owner, 2026-12-01); never in Git nor in a cloud
+- Stored on the lab machine only, not encrypted (owner, 2026-12-01); never in Git nor in a cloud
   session.
 
 ## Recommendations and estimates

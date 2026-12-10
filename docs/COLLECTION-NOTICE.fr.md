@@ -46,7 +46,7 @@ Le surnom de l'auteur n'est pas gardé.
 
 ## Conservation et accès
 
-- Sur une seule machine du projet (hiha). Jamais dans un dépôt Git, jamais dans un
+- Sur une seule machine du projet. Jamais dans un dépôt Git, jamais dans un
   service en ligne, jamais publiée telle quelle.
 - 12 mois au plus : les jours plus anciens sont effacés automatiquement.
 - Un message qui semble illicite est effacé à la relecture.

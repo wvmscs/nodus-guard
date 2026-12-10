@@ -3,7 +3,7 @@ SPDX-FileCopyrightText: 2026 William VITAL, FR (wvmscs)
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 
-# Échantillon bitchat sur hiha : mode d'emploi
+# Échantillon bitchat sur la machine du labo : mode d'emploi
 
 Version anglaise : [`CAPTURE.md`](CAPTURE.md). Règles de la collection :
 [`BITCHAT-SAMPLE.md`](BITCHAT-SAMPLE.md). Mention : [`COLLECTION-NOTICE.fr.md`](COLLECTION-NOTICE.fr.md).
@@ -16,14 +16,14 @@ Deux étapes :
    des pseudonymes et les données personnelles masquées. Les jours de plus de 12 mois sont
    effacés.
 
-Tout est dans `~/nodus-guard-data/` sur hiha.
+Tout est dans `~/nodus-guard-data/` sur la machine du labo.
 
 ## Étape 1 : lancer le relevé
 
-1. Connectez-vous à hiha :
+1. Connectez-vous à la machine du labo, sous l'utilisateur du runner :
 
    ```sh
-   ssh ouroboros@hiha
+   ssh <utilisateur>@<machine>
    ```
 
 2. Mettez le dépôt à jour :
@@ -44,7 +44,7 @@ Tout est dans `~/nodus-guard-data/` sur hiha.
 
    ```sh
    mkdir -p ~/.config/systemd/user
-   cp deploy/hiha/nodus-guard-*.service ~/.config/systemd/user/
+   cp deploy/lab/nodus-guard-*.service ~/.config/systemd/user/
    systemctl --user daemon-reload
    ```
 
@@ -75,7 +75,7 @@ Après le relevé, Claude lit le classement et vous propose les geohash.
    echo 'GEOHASHES=--geohash u09tv --geohash u0' > ~/nodus-guard-data/geohashes
    ```
 
-2. Lancez la capture, aussi après chaque redémarrage de hiha :
+2. Lancez la capture, aussi après chaque redémarrage de la machine :
 
    ```sh
    systemctl --user enable --now nodus-guard-capture

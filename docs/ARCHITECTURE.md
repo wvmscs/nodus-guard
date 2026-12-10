@@ -46,7 +46,7 @@ ouroboros-rs through Git at a fixed revision: `ouro-llm` (providers), `ouro-cont
 
 | | Milestone | Done when |
 | --- | --- | --- |
-| J0 | Foundations: workspace, rules, T0 on hiha, messages and schemas; engines cross-compiled | T0 green on hiha; llama.cpp and ONNX Runtime built for Linux and Windows |
+| J0 | Foundations: workspace, rules, T0 on the lab runner, messages and schemas; engines cross-compiled | T0 green on the lab runner; llama.cpp and ONNX Runtime built for Linux and Windows |
 | J1 | Minimal service on T1 | A B2 node (PR 193) hides and shows by our findings |
 | J2 | Bench v0, text | First compared report; text chain chosen |
 | J3 | Image | Image chain chosen |

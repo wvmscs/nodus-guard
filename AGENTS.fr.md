@@ -30,7 +30,7 @@ réutilise des crates. **Dépôt public.**
 7. **Aucun appel à un service extérieur** sans réglage explicite de l'exploitant ; les
    capacités disent alors `"remote": true`.
 8. **Secrets par l'environnement seulement.**
-9. **Jeux d'essai : jamais de contenu illégal.** Les jeux sensibles restent sur hiha.
+9. **Jeux d'essai : jamais de contenu illégal.** Les jeux sensibles restent sur la machine du labo.
 10. **Plafond de dépense** vérifié avant chaque appel payant.
 11. **README des crates et schémas JSON à jour** (un test vérifie les schémas).
 12. **Langue du dépôt : anglais (UK)** ; un document français est à côté (`nom.fr.md`).
@@ -52,5 +52,5 @@ réutilise des crates. **Dépôt public.**
   GitHub hébergé.
 - Une PR reste en brouillon tant que l'agent y travaille.
 - Rien n'est compilé sur le Mac du propriétaire sans son accord, à chaque fois.
-- Le propriétaire fusionne dans `main`, après un T0 vert sur hiha.
+- Le propriétaire fusionne dans `main`, après un T0 vert sur le runner du labo.
 - Aucun binaire ni release sans demande explicite du propriétaire.

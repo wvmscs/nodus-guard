@@ -95,8 +95,8 @@ cascade step, load, memory, cloud calls and cost; never a content), see
 
 - [`crates/nodus-guard/README.md`](../../crates/nodus-guard/README.md) and
   `nodus-guard --help`.
-- Try it with a B2 node: [`docs/TRY.md`](../TRY.md) (§5 for `serve`, §6 for `agent`); hiha:
-  [`docs/HIHA.md`](../HIHA.md).
+- Try it with a B2 node: [`docs/TRY.md`](../TRY.md) (§5 for `serve`, §6 for `agent`); self-hosted runner:
+  [`docs/RUNNER.md`](../RUNNER.md).
 - `agent` runs until stopped, or until `b2 mcp` stops (an error: let systemd restart
   it). To check it works: from a listed node, set the analysis node in the screening
   settings; the app shows its capabilities.
@@ -147,9 +147,9 @@ cascade step, load, memory, cloud calls and cost; never a content), see
   base64 (its size plus a third).
 - Processor and memory: the program, some MB and some milliseconds per content (rules
   only); the model server carries the load: a model like Qwen 3.5 needs several GB of
-  memory (GPU or main memory) and about one to some seconds per short text on hiha
+  memory (GPU or main memory) and about one to some seconds per short text on the lab machine
   (estimated from the model trials, not a load test; load tests come at milestone J4).
-  An image with Gemma 4 on hiha: about 4 to 6 s, 13 s for the first one (the model
+  An image with Gemma 4 on the lab machine: about 4 to 6 s, 13 s for the first one (the model
   loads); text and image models together need both in GPU memory.
 - Language, translation, correction: one call to the text model each; a translation
   without `from` makes two (the language first, as small models often give the target
@@ -159,9 +159,9 @@ cascade step, load, memory, cloud calls and cost; never a content), see
   in Arabic or Cyrillic (2 bytes a character). Memory (computed): the request is read
   whole, at most 256 KiB, so the program stays under a few MB. Time: the model writes
   the whole answer, so a translation or a correction takes about as long as writing the
-  text (on hiha with Qwen 3.5: see the measures of the model trial, workflow `Model
+  text (on the lab machine with Qwen 3.5: see the measures of the model trial, workflow `Model
   trial`); allow a longer `--model-timeout-s` for long texts.
-- Images: use `--vision-model gemma4` (the best of six models tried on hiha). The text
+- Images: use `--vision-model gemma4` (the best of six models tried on the lab machine). The text
   call and the image call run one after the other, each within `--model-timeout-s`: set
   the node's `timeout_s` to at least twice `--model-timeout-s` (60 s with the default).
 - Memory with an image (computed): about 4 times the file's size at the peak (the file,

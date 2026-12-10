@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 William VITAL, FR (wvmscs)
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Probe of milestone 0 on hiha: do llama.cpp (with images) and the ONNX Runtime binding
+# Probe of milestone 0 on the lab machine: do llama.cpp (with images) and the ONNX Runtime binding
 # build for the Linux and Windows targets with cargo-zigbuild? Started by hand only
 # (public repository, self-hosted runner).
 name: Probe
@@ -19,7 +19,7 @@ concurrency:
 jobs:
   build:
     name: probe (${{ matrix.target }})
-    runs-on: [self-hosted, hiha, nodus-guard]
+    runs-on: [self-hosted, nodus-guard]
     timeout-minutes: 60
     strategy:
       fail-fast: false

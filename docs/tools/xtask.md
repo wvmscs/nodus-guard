@@ -12,14 +12,18 @@ The qualification of the repository: `doctor`, `qualif test` (T0), `qualif build
 
 The repository it lives in, found from its own place (`xtask/`). `qualif build` takes the
 targets from `--targets` (default `linux,windows`). `tools` reads
-`docs/tools/criteria.toml` and `docs/tools/registry.toml`. The workflow `Qualification`
-on hiha runs `qualif test` when it is started by hand, once a pull request is complete.
+`docs/tools/criteria.toml` and `docs/tools/registry.toml`. The tests of T0 also read
+`.github/workflows/*.yml`: each workflow must run on the self-hosted runner and start by
+hand only. The workflow `Qualification` on the lab runner runs `qualif test` when it is
+started by hand, once a pull request is complete. Its inputs: `ref` (the commit or branch
+to qualify) and `build` (targets; when it is not empty, `qualif build` also runs).
 
 ## Data kept
 
 `qualif build` writes the binaries into `dist/<target>/` and their sums into
 `dist/SHA256SUMS`, at each run; lines of targets not built in that run stay. Cargo keeps
-its build cache in `target/`. The other commands write nothing.
+its build cache in `target/`. The other commands write nothing. When `build` is set, the
+workflow `Qualification` uploads `dist/` as a GitHub artefact, kept 14 days.
 
 ## Metrics
 
@@ -34,13 +38,14 @@ install: `cargo xtask doctor`. Tool sheets: [`README.md`](README.md).
 
 ## Data management
 
+GitHub deletes the `dist/` artefact of the workflow after 14 days.
 `dist/` and `target/` are not in Git and are never purged by xtask: delete `dist/` before
 a release build to start clean, and run `cargo clean` when `target/` is too large. Formats:
 binaries of each target, `SHA256SUMS` in the format of `sha256sum`.
 
 ## Recommendations and estimates
 
-Run `qualif test` before asking for a merge; on hiha it is the gate. Estimates (seen in
-cloud sessions, 2026-11): `target/` grows to several GB for a full T0 (about 5 to 10 GB
+Run `qualif test` before asking for a merge; on the lab runner it is the gate. Estimates
+(seen in cloud sessions, 2026-11): `target/` grows to several GB for a full T0 (about 5 to 10 GB
 with clippy and tests); a release build of one target takes some minutes and several GB of
 memory with thin LTO; the network is used only to download crates the first time.

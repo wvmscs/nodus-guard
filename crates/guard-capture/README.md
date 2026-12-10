@@ -6,7 +6,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 # guard-capture (`nodus-guard-capture`)
 
 Text sample of public bitchat location channels, for the bench (decision D11). Runs on
-hiha only. How to run it: [`docs/CAPTURE.md`](../../docs/CAPTURE.md).
+the lab machine only. How to run it: [`docs/CAPTURE.md`](../../docs/CAPTURE.md).
 
 ## Features
 
@@ -27,5 +27,5 @@ hiha only. How to run it: [`docs/CAPTURE.md`](../../docs/CAPTURE.md).
 
 ## Used by
 
-The owner, on hiha (`deploy/hiha/*.service`). The workflow `Bitchat sample` prints the
+The owner, on the lab machine (`deploy/lab/*.service`). The workflow `Bitchat sample` prints the
 state (counts only).

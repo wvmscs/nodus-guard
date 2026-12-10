@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 William VITAL, FR (wvmscs)
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# T0 on hiha (self-hosted runner of nodus-guard, account `ouroboros`, labels hiha + nodus-guard):
+# T0 on the lab machine (self-hosted runner of nodus-guard, label nodus-guard):
 # the check required before a merge into main. Started by hand only, never by a pull
 # request: the repository is public and a self-hosted runner executes the code it checks.
 name: Qualification
@@ -26,9 +26,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  hiha:
-    name: hiha (T0)
-    runs-on: [self-hosted, hiha, nodus-guard]
+  t0:
+    name: T0
+    runs-on: [self-hosted, nodus-guard]
     timeout-minutes: 60
     env:
       CARGO_TERM_COLOR: always
@@ -44,10 +44,10 @@ jobs:
           cargo xtask qualif test
 
   builds:
-    name: hiha (builds)
-    needs: hiha
+    name: builds
+    needs: t0
     if: inputs.build != ''
-    runs-on: [self-hosted, hiha, nodus-guard]
+    runs-on: [self-hosted, nodus-guard]
     timeout-minutes: 60
     env:
       CARGO_TERM_COLOR: always

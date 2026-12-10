@@ -129,12 +129,12 @@ B2 0.33 or later).
 | `--model` | Name of the model on that server. |
 | `--api-key-env` | Name of the environment variable that holds the server's access key, if it needs one. |
 | `--model-timeout-s` | Longest wait for the model (default 25 s). With images, keep the node's `timeout_s` at twice this or more. |
-| `--no-think` | Asks a reasoning model (Qwen 3.5…) to answer without thinking first. On hiha, Qwen 3.5 answers in about 1 s instead of 8 to 53 s, with the same answers. |
+| `--no-think` | Asks a reasoning model (Qwen 3.5…) to answer without thinking first. On the lab machine, Qwen 3.5 answers in about 1 s instead of 8 to 53 s, with the same answers. |
 | `--policy` | A file with the written policy given to the model (default: `policy/text.txt` of the repository, built in). Edit a copy and give it here: no new build. |
 | `--vision-model` | A vision model on the same server, for images (`gemma4`). Without it, images stay hidden. |
 | `--image-policy` | The written policy for images (default: `policy/image.txt`). |
 | `--language-prompt`, `--translate-prompt`, `--correct-prompt` | Prompts of `language`, `translate`, `correct` (default: `policy/language.txt`, `translate.txt`, `correct.txt`). |
-| `--languages` | Languages listed in the capabilities (default: `fr,en,de,es,it,pt,ar`, tried on hiha). Other languages work too, less surely. |
+| `--languages` | Languages listed in the capabilities (default: `fr,en,de,es,it,pt,ar`, tried on the lab machine). Other languages work too, less surely. |
 | `--remote` | Needed when the server is not on this machine: the content then leaves it, and the capabilities say `"remote": true`. |
 
 Without `--model-url` and `--model`, only personal data is checked (without a model).

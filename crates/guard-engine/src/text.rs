@@ -78,7 +78,7 @@ impl TextTools {
         let to = code(&r.to).ok_or("to: not a language code")?;
         let from = match &r.from {
             Some(f) => Some(code(f).ok_or("from: not a language code")?),
-            // Asked apart: in one call, small models (Qwen 3.5 on hiha) often give the
+            // Asked apart: in one call, small models (Qwen 3.5 on the lab machine) often give the
             // target language as the source. Unknown: the translation's answer says it.
             None => self
                 .language(&LanguageRequest {

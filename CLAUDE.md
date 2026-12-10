@@ -12,15 +12,15 @@ Les consignes communes à tous les agents sont dans `AGENTS.md`, importé ici :
 ## Propre à Claude Code
 
 - Réponds au propriétaire en français.
-- Compilation libre dans l'environnement de développement (session cloud, hiha) pour la
+- Compilation libre dans l'environnement de développement (session cloud, runner du labo) pour la
   mission confiée, sans abus. **Jamais de compilation sur le Mac du propriétaire** sans son
-  accord à chaque fois. **Aucun runner GitHub hébergé** : tout tourne sur le runner de hiha.
+  accord à chaque fois. **Aucun runner GitHub hébergé** : tout tourne sur le runner du labo.
 - Avant de pousser, en session cloud : `cargo fmt --all -- --check`, `cargo clippy
   --workspace --all-targets -- -D warnings` et `cargo test -p <crate>` pour chaque crate
-  modifié (plus `reuse lint` si un fichier est ajouté). Le T0 complet tourne sur hiha
+  modifié (plus `reuse lint` si un fichier est ajouté). Le T0 complet tourne sur le runner du labo
   (workflow `Qualification`, lancé à la main, une fois la PR finie). Avant une fusion dans `main` : T0 vert sur
-  hiha.
-- **Session cloud** : hiha n'est pas joignable directement ; passe par le workflow
+  le runner du labo.
+- **Session cloud** : la machine du labo n'est pas joignable directement ; passe par le workflow
   `Qualification` et lis ses journaux.
 - Titres et descriptions de PR en anglais simple (style STE), pour un humain.
 - Outil durable ajouté ou changé (binaire, commande `xtask`, script, service systemd) :

@@ -23,17 +23,17 @@ lives in its own repository, next to ouroboros-rs, to share its crates and its a
 
 | N° | Question | Answer |
 | --- | --- | --- |
-| D1 | Repository and hiha runner | Repository added; second runner on hiha ([`HIHA.md`](../HIHA.md)) |
+| D1 | Repository and self-hosted runner | Repository added; second runner on the lab machine ([`RUNNER.md`](../RUNNER.md)) |
 | D2 | Service name in the capabilities | `nodus-guard` |
 | D3 | Reuse ouroboros-rs and `b2-guard` through Git at a fixed revision | Yes. nodus-guard is public from the start |
-| D4 | Sensitive adult images from public research sets, on hiha only | Yes, with the legal notices that establish a research collection |
+| D4 | Sensitive adult images from public research sets, on the lab machine only | Yes, with the legal notices that establish a research collection |
 | D5 | Spending cap of paid providers per campaign | Yes (5 $ monthly, 20 $ central study), adjustable |
 | D6 | Signing certificates | Apple: already in place. Windows: later, on request |
 | D7 | macOS builds on the owner's Mac, with agreement each time | Yes |
 | D8 | ffmpeg in the "full" pack | Yes |
-| D9 | Reference machines | hiha; a Windows PC and the owner's Mac when allowed |
+| D9 | Reference machines | The lab machine; a Windows PC and the owner's Mac when allowed |
 | D10 | Reports | `#ouroboros-dev`, prefix `[guard]` |
-| D11 | Text of public bitchat geohash channels for the test set | Public messages given freely by their authors; stored on hiha, not encrypted; how to pick the busiest geohashes: to be proposed |
+| D11 | Text of public bitchat geohash channels for the test set | Public messages given freely by their authors; stored on the lab machine, not encrypted; how to pick the busiest geohashes: to be proposed |
 
 Other choices of the owner on 2026-12-01: macOS on Apple Silicon only (five targets); a
 cloud provider under contract is allowed when the machine is too weak ("light + cloud"

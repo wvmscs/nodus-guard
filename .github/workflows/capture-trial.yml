@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 William VITAL, FR (wvmscs)
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Trial of the bitchat capture on hiha: a 6-minute survey of every relay, then a 6-minute
+# Trial of the bitchat capture on the lab machine: a 6-minute survey of every relay, then a 6-minute
 # capture of the busiest geohash, in a temporary directory deleted at the end. Prints
 # counts only, never a message text. Started by hand only (public repository,
 # self-hosted runner).
@@ -24,8 +24,8 @@ concurrency:
 
 jobs:
   trial:
-    name: capture trial (hiha)
-    runs-on: [self-hosted, hiha, nodus-guard]
+    name: capture trial (lab)
+    runs-on: [self-hosted, nodus-guard]
     timeout-minutes: 30
     env:
       CARGO_TERM_COLOR: always

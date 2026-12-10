@@ -44,7 +44,7 @@ The author's nickname is not kept.
 
 ## Retention and access
 
-- On one machine of the project (hiha) only. Never in a Git repository, never in an online
+- On one machine of the project only. Never in a Git repository, never in an online
   service, never published as it is.
 - 12 months at most: older days are deleted automatically.
 - A message that looks illegal is deleted at review.

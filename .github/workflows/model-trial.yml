@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 William VITAL, FR (wvmscs)
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Trial of the text model on hiha, with the Ollama already installed there (nothing is
+# Trial of the text model on the lab machine, with the Ollama already installed there (nothing is
 # installed or downloaded; the owner installs a model on request). For several models, it
 # runs the ignored tests `real_model` and `real_model_text_tools` (answers and durations);
 # for the model of the "try it" documents, also requests through `nodus-guard screen`,
@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       url:
-        description: "API of the model server (empty: hiha's Ollama)"
+        description: "API of the model server (empty: the Ollama of the lab machine)"
         default: ""
         required: false
 
@@ -27,11 +27,11 @@ concurrency:
 jobs:
   trial:
     name: model trial (${{ matrix.model }}${{ matrix.think == '0' && ', no thinking' || '' }})
-    runs-on: [self-hosted, hiha, nodus-guard]
+    runs-on: [self-hosted, nodus-guard]
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      # One at a time: the models share hiha's GPU, and the durations are compared.
+      # One at a time: the models share the GPU of the lab machine, and the durations are compared.
       max-parallel: 1
       # The model of the "try it" documents must be right; the others are compared.
       matrix:
