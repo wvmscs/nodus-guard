@@ -3,10 +3,10 @@ SPDX-FileCopyrightText: 2026 William VITAL, FR (wvmscs)
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 
-# 0001: Work plan and the owner's first decisions
+# 0001: Work plan and first decisions
 
 - Date: 2026-12-01
-- Status: `approved` (owner, 2026-12-01, 21:44 Paris: "GO")
+- Status: `approved`
 - French version: [`0001-plan-and-first-decisions.fr.md`](0001-plan-and-first-decisions.fr.md)
 
 ## Context
@@ -19,7 +19,7 @@ lives in its own repository, next to ouroboros-rs, to share its crates and its a
 
 1. Rust. A cascade of models; the bench chooses the models before the service grows.
 2. Transports in order: T1, T2, T3 (T3 waits for NodusRetis).
-3. Owner's answers:
+3. Answers:
 
 | N° | Question | Answer |
 | --- | --- | --- |
@@ -35,7 +35,7 @@ lives in its own repository, next to ouroboros-rs, to share its crates and its a
 | D10 | Reports | `#ouroboros-dev`, prefix `[guard]` |
 | D11 | Text of public bitchat geohash channels for the test set | Public messages given freely by their authors; stored on the lab machine, not encrypted; how to pick the busiest geohashes: to be proposed |
 
-Other choices of the owner on 2026-12-01: macOS on Apple Silicon only (five targets); a
+Other choices: macOS on Apple Silicon only (five targets); a
 cloud provider under contract is allowed when the machine is too weak ("light + cloud"
 pack); questions with four options (absent and the three grades); open metrics.
 

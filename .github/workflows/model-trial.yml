@@ -6,7 +6,7 @@
 # runs the ignored tests `real_model` and `real_model_text_tools` (answers and durations);
 # for the model of the "try it" documents, also requests through `nodus-guard screen`,
 # `language`, `translate` and `correct`, as a B2 node sends them.
-# On request only (Actions, "Run workflow"): never on a PR (owner's decision, 2026-12-08).
+# On request only (Actions, "Run workflow"): never on a PR.
 name: Model trial
 
 on:
