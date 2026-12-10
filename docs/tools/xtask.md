@@ -13,7 +13,7 @@ The qualification of the repository: `doctor`, `qualif test` (T0), `qualif build
 The repository it lives in, found from its own place (`xtask/`). `qualif build` takes the
 targets from `--targets` (default `linux,windows`). `tools` reads
 `docs/tools/criteria.toml` and `docs/tools/registry.toml`. The workflow `Qualification`
-on hiha runs `qualif test` for every pull request.
+on hiha runs `qualif test` when it is started by hand, once a pull request is complete.
 
 ## Data kept
 

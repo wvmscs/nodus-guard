@@ -21,24 +21,27 @@ permissions:
   contents: read
 
 concurrency:
-  group: model-trial-${{ github.event.pull_request.number || github.ref }}
+  group: model-trial-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   trial:
     name: model trial (${{ matrix.model }}${{ matrix.think == '0' && ', no thinking' || '' }})
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, hiha, nodus-guard]
     timeout-minutes: 30
     strategy:
       fail-fast: false
       # One at a time: the models share hiha's GPU, and the durations are compared.
       max-parallel: 1
-      # A PR: only the model of the "try it" documents (its answers must be right), about
-      # a minute. The comparison of all the models (about 20 minutes): on request only
-      # (Actions, "Run workflow").
+      # The model of the "try it" documents must be right; the others are compared.
       matrix:
-        include: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '[{"model":"qwen3.5:latest","think":"0","required":true},{"model":"qwen3.5:latest","think":"1"},{"model":"qwen3.6:35b-a3b","think":"0"},{"model":"ministral-3:3b","think":"1"},{"model":"gemma4:e2b","think":"1"},{"model":"gpt-oss:20b","think":"1"}]' || '[{"model":"qwen3.5:latest","think":"0","required":true}]') }}
+        include:
+          - { model: "qwen3.5:latest", think: "0", required: true }
+          - { model: "qwen3.5:latest", think: "1" }
+          - { model: "qwen3.6:35b-a3b", think: "0" }
+          - { model: "ministral-3:3b", think: "1" }
+          - { model: "gemma4:e2b", think: "1" }
+          - { model: "gpt-oss:20b", think: "1" }
     env:
       CARGO_TERM_COLOR: always
       NODUS_GUARD_MODEL_URL: ${{ inputs.url || 'http://127.0.0.1:11434/v1' }}
@@ -47,7 +50,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.ref }}
+          ref: ${{ github.ref }}
       - name: Test against the model
         env:
           REQUIRED: ${{ matrix.required && '1' || '' }}

@@ -438,4 +438,30 @@ mod tests {
         let qualif = std::fs::read_to_string(dir.join("qualif.yml")).unwrap();
         assert!(qualif.contains("\n          cargo xtask qualif test\n"));
     }
+
+    /// Every workflow is started by hand only (`workflow_dispatch`), never by a pull
+    /// request, a push or a schedule: the repository is public and the self-hosted runner
+    /// executes the code it checks.
+    #[test]
+    fn workflows_start_by_hand_only() {
+        let dir = root().join(".github/workflows");
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            let text = std::fs::read_to_string(&path).unwrap();
+            let triggers: Vec<&str> = text
+                .lines()
+                .skip_while(|l| *l != "on:")
+                .skip(1)
+                .take_while(|l| l.is_empty() || l.starts_with(' '))
+                .filter(|l| l.starts_with("  ") && !l.starts_with("   "))
+                .map(str::trim)
+                .collect();
+            assert_eq!(
+                triggers,
+                ["workflow_dispatch:"],
+                "{}: started by something other than a manual run",
+                path.display()
+            );
+        }
+    }
 }

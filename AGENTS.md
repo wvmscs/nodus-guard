@@ -75,18 +75,21 @@ T0 runs `reuse lint`, `cargo fmt --all -- --check`, `cargo clippy --workspace --
 
 ## Development and qualification
 
-- An agent compiles and tests freely in its development environment (cloud session,
-  hiha). **Nothing is compiled on the owner's Mac** without the owner's agreement each
-  time.
-- **T0 runs on hiha for every PR from this repository** (workflow `Qualification`,
-  self-hosted runner, labels `hiha` and `nodus-guard`). **No GitHub-hosted runner**: a test
-  in `xtask` enforces it. **Never for a fork's PR**: the repository is public and a
-  self-hosted runner executes the PR's code.
-- Merges into `main` are the owner's, after a green T0 on hiha on the PR's last commit.
+- In the cloud session, an agent runs `cargo fmt`, `cargo clippy -D warnings`, `reuse lint`
+  and `cargo test -p` for the crates it changed. **Nothing is compiled on the owner's Mac**
+  without the owner's agreement each time.
+- **Every workflow is started by hand** (`workflow_dispatch`), never by a pull request:
+  the repository is public and a self-hosted runner executes the code it checks. One T0
+  (workflow `Qualification`, self-hosted runner) per PR, when the PR is complete; one run
+  at a time. **No GitHub-hosted runner**: a test in `xtask` enforces it.
+- A PR stays a draft while the agent works on it. Merges into `main` are the owner's,
+  after a green T0 on the PR's last commit.
 - No binary or release without an explicit request of the owner.
 
 ## Git and PRs
 
-- One branch per topic, PR to `main`.
+- One branch per topic, PR to `main`. A follow-up or a fix goes into the open PR of the
+  topic, never into a new PR.
+- Commits, PR titles and descriptions in simple English (ASD-STE100 style).
 - Commit messages in English: short title, body that says why.
 - Do not rewrite the history of a shared branch.

@@ -2,28 +2,23 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Probe of milestone 0 on hiha: do llama.cpp (with images) and the ONNX Runtime binding
-# build for the Linux and Windows targets with cargo-zigbuild? Runs when `probe/` changes,
-# never for a fork's PR (public repository, self-hosted runner).
+# build for the Linux and Windows targets with cargo-zigbuild? Started by hand only
+# (public repository, self-hosted runner).
 name: Probe
 
 on:
-  pull_request:
-    paths:
-      - "probe/**"
-      - ".github/workflows/probe.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: probe-${{ github.event.pull_request.number || github.ref }}
+  group: probe-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   build:
     name: probe (${{ matrix.target }})
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, hiha, nodus-guard]
     timeout-minutes: 60
     strategy:
