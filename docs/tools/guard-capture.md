@@ -54,8 +54,8 @@ hour` every hour, and `N old days deleted`. The workflow `Bitchat sample` prints
   ids seen is in memory only and is never emptied: after a restart, messages of the last
   60 s may be written twice. No compaction.
 - Formats: JSON Lines in UTF-8, one file per geohash and per UTC day; the survey in JSON.
-- Stored on the lab machine only, not encrypted (owner, 2026-12-01); never in Git nor in a cloud
-  session.
+- Stored on the lab machine only, not encrypted; never in Git nor in a
+  cloud session.
 
 ## Recommendations and estimates
 

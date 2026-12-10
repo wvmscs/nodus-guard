@@ -6,7 +6,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 # Text sample from public bitchat geohash channels (decision D11)
 
 Real chat text for the bench, mostly to measure false positives (safe messages hidden by
-mistake). Public messages, given freely by their authors (owner, 2026-12-01). How to run
+mistake). Public messages, given freely by their authors. How to run
 it: [`CAPTURE.md`](CAPTURE.md); the notice: [`COLLECTION-NOTICE.md`](COLLECTION-NOTICE.md).
 
 ## What bitchat publishes
@@ -40,8 +40,8 @@ Checked against the bitchat source on 2026-12-03 (`bitchat/Nostr/NostrProtocol.s
 1. Text only: no image, no link followed, no file fetched.
 2. At capture: keys and nicknames replaced by pseudonyms; personal data masked
    (`guard-engine::personal`).
-3. Stored on the lab machine only, not encrypted (owner, 2026-12-01), 12 months at most; never in Git
-   nor in a cloud session; never published as it is.
+3. Stored on the lab machine only, not encrypted, 12 months at most; never in Git nor
+   in a cloud session; never published as it is.
 4. Labels: first by a reference model, then a sample reviewed by a person, with four
    options per category (absent, recognised, present, extreme).
 5. A message that looks illegal is deleted at review.
