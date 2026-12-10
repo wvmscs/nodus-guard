@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 William VITAL, FR (wvmscs)
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Trial of the vision models already on hiha's Ollama (nothing is installed or
+# Trial of the vision models already on the Ollama of the lab machine (nothing is installed or
 # downloaded; the owner installs a model on request): the ignored test
 # `real_vision_model` on the made-up images of crates/guard-engine/tests/images (answers
 # and durations), then one image through `nodus-guard screen` as a B2 node sends it.
@@ -21,11 +21,11 @@ concurrency:
 jobs:
   trial:
     name: vision trial (${{ matrix.model }})
-    runs-on: [self-hosted, hiha, nodus-guard]
+    runs-on: [self-hosted, nodus-guard]
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      # One at a time: the models share hiha's GPU, and the durations are compared.
+      # One at a time: the models share the GPU of the lab machine, and the durations are compared.
       max-parallel: 1
       matrix:
         include:

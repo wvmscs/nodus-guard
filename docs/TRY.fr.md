@@ -131,12 +131,12 @@ ou plus récent).
 | `--model` | Nom du modèle sur ce serveur. |
 | `--api-key-env` | Nom de la variable d'environnement qui contient la clé d'accès du serveur, s'il en faut une. |
 | `--model-timeout-s` | Attente maximale du modèle (25 s par défaut). Avec les images, mettez le `timeout_s` du nœud au double ou plus. |
-| `--no-think` | Demande à un modèle qui raisonne (Qwen 3.5…) de répondre sans réfléchir d'abord. Sur hiha, Qwen 3.5 répond alors en 1 s environ au lieu de 8 à 53 s, avec les mêmes réponses. |
+| `--no-think` | Demande à un modèle qui raisonne (Qwen 3.5…) de répondre sans réfléchir d'abord. Sur la machine du labo, Qwen 3.5 répond alors en 1 s environ au lieu de 8 à 53 s, avec les mêmes réponses. |
 | `--policy` | Un fichier avec la consigne écrite donnée au modèle (par défaut : `policy/text.txt` du dépôt, intégré au programme). Modifiez une copie et donnez-la ici : pas de nouvelle compilation. |
 | `--vision-model` | Modèle de vision sur le même serveur, pour les images (`gemma4`). Sans lui, les images restent cachées. |
 | `--image-policy` | Consigne écrite pour les images (par défaut : `policy/image.txt`). |
 | `--language-prompt`, `--translate-prompt`, `--correct-prompt` | Consignes de `language`, `translate`, `correct` (par défaut : `policy/language.txt`, `translate.txt`, `correct.txt`). |
-| `--languages` | Langues annoncées dans les capacités (par défaut : `fr,en,de,es,it,pt,ar`, essayées sur hiha). Les autres langues marchent aussi, moins sûrement. |
+| `--languages` | Langues annoncées dans les capacités (par défaut : `fr,en,de,es,it,pt,ar`, essayées sur la machine du labo). Les autres langues marchent aussi, moins sûrement. |
 | `--remote` | Obligatoire quand le serveur n'est pas sur cette machine : le contenu en sort alors, et les capacités disent `"remote": true`. |
 
 Sans `--model-url` ni `--model`, seules les données personnelles sont vérifiées (sans

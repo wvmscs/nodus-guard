@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 William VITAL, FR (wvmscs)
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# State of the bitchat sample on hiha, for the agents that cannot reach hiha: the survey's
+# State of the bitchat sample on the lab machine, for the agents that cannot reach it: the survey's
 # ranking (counts only) and the number of messages kept per geohash and day. Never a
 # message text. Run by hand.
 name: Bitchat sample
@@ -14,8 +14,8 @@ permissions:
 
 jobs:
   state:
-    name: bitchat sample state (hiha)
-    runs-on: [self-hosted, hiha, nodus-guard]
+    name: bitchat sample state (lab)
+    runs-on: [self-hosted, nodus-guard]
     timeout-minutes: 5
     steps:
       - name: Services

@@ -27,13 +27,13 @@ reuses. **Public repository.**
 ```sh
 cargo xtask doctor            # missing tools and how to install them
 cargo xtask qualif test       # T0: exactly the CI checks
-cargo xtask qualif build      # release builds into dist/ (linux,windows by default; on hiha)
+cargo xtask qualif build      # release builds into dist/ (linux,windows by default; lab runner)
 cargo xtask tools             # every durable tool has a complete sheet (docs/tools/)
 cargo test -p <crate>         # during development
 ```
 
 T0 runs `reuse lint`, `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets
--- -D warnings` and `cargo test --workspace`. The `Qualification` workflow runs it on hiha.
+-- -D warnings` and `cargo test --workspace`. The `Qualification` workflow runs it on the lab runner.
 
 ## Rules
 
@@ -56,7 +56,7 @@ T0 runs `reuse lint`, `cargo fmt --all -- --check`, `cargo clippy --workspace --
    capabilities then say `"remote": true`.
 8. **Secrets only through the environment** (access key of T2, provider keys): never in
    code, settings files, tests, logs or commit messages.
-9. **Test sets**: never illegal content, anywhere. Sensitive test sets stay on hiha, never
+9. **Test sets**: never illegal content, anywhere. Sensitive test sets stay on the lab machine, never
    in Git nor in a cloud session.
 10. **Spending limits** of paid providers are checked before every paid call.
 11. **Keep the crates' `README.md` and the JSON schemas up to date** (a test checks the

@@ -36,7 +36,7 @@ Nothing of the content is kept: no disk, no cache, no log of the content.
 
 ```sh
 cargo xtask doctor                       # missing tools
-cargo xtask qualif test                  # T0 (the CI checks, on hiha)
+cargo xtask qualif test                  # T0 (the CI checks, on the lab runner)
 cargo run -p nodus-guard -- capabilities # what the service can do (JSON, version 2)
 cargo run -p nodus-guard -- schema schema/
 ```
@@ -48,9 +48,9 @@ cargo run -p nodus-guard -- schema schema/
 | [`crates/guard-wire`](crates/guard-wire) | Messages B2 ↔ nodus-guard, versions 1 and 2 |
 | [`crates/guard-engine`](crates/guard-engine) | The screening cascade |
 | [`crates/nodus-guard`](crates/nodus-guard) | The service (`nodus-guard` program) |
-| [`crates/guard-capture`](crates/guard-capture) | Text sample of bitchat, on hiha (`nodus-guard-capture`) |
+| [`crates/guard-capture`](crates/guard-capture) | Text sample of bitchat, on the lab machine (`nodus-guard-capture`) |
 | [`schema/`](schema) | JSON schema of every message (checked by a test) |
 | [`xtask`](xtask) | Qualification (T0) and release builds |
-| [`docs/`](docs) | Architecture, plan, decisions, hiha runner |
+| [`docs/`](docs) | Architecture, plan, decisions, self-hosted runner |
 
 Licence: GPL-3.0-or-later.

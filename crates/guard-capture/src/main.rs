@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! `nodus-guard-capture`: a text sample of public bitchat location channels, for the
-//! bench (decision D11, `docs/BITCHAT-SAMPLE.md`). Runs on hiha only.
+//! bench (decision D11, `docs/BITCHAT-SAMPLE.md`). Runs on the lab machine only.
 //!
 //! - `survey`: listens to every relay of bitchat's list and counts, per geohash, the
 //!   authors and messages. Writes counts only.

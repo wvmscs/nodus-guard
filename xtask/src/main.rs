@@ -4,12 +4,12 @@
 //! `cargo xtask`: qualification of nodus-guard.
 //!
 //! - `doctor`: missing tools and how to install them.
-//! - `qualif test`: T0, the checks run on hiha for every PR (workflow `Qualification`).
+//! - `qualif test`: T0, the checks that the workflow `Qualification` runs on the lab runner.
 //! - `qualif build`: release builds of `nodus-guard` for the five targets, cross-compiled on
-//!   hiha with `cargo zigbuild` (Linux and Windows), into `dist/`; macOS only on a Mac.
+//!   the lab runner with `cargo zigbuild` (Linux and Windows), into `dist/`; macOS only on a Mac.
 //! - `tools`: every durable tool has a complete tool sheet (`docs/tools/`); T0 checks it.
 //!
-//! The project uses no GitHub-hosted runner: every workflow runs on the self-hosted hiha
+//! The project uses no GitHub-hosted runner: every workflow runs on the self-hosted
 //! runner, and a test enforces it.
 
 use std::io::Read;
@@ -415,10 +415,11 @@ mod tests {
             .starts_with("build "));
     }
 
-    /// Every workflow runs on the self-hosted hiha runner, never on a GitHub-hosted one,
-    /// and `Qualification` runs exactly T0.
+    /// Every workflow runs on the self-hosted runner of this repository, never on a
+    /// GitHub-hosted one, and `Qualification` runs exactly T0. The runner is chosen by its
+    /// label, never by the name of a machine: the repository is public.
     #[test]
-    fn workflows_use_hiha_only() {
+    fn workflows_use_the_self_hosted_runner_only() {
         let dir = root().join(".github/workflows");
         for entry in std::fs::read_dir(&dir).unwrap() {
             let path = entry.unwrap().path();
@@ -428,8 +429,8 @@ mod tests {
                 .filter(|l| l.trim_start().starts_with("runs-on:"))
             {
                 assert!(
-                    line.contains("[self-hosted, hiha, nodus-guard]"),
-                    "{}: `{}` is not the hiha runner",
+                    line.trim() == "runs-on: [self-hosted, nodus-guard]",
+                    "{}: `{}` is not the self-hosted runner of nodus-guard",
                     path.display(),
                     line.trim()
                 );

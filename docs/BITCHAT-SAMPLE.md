@@ -40,7 +40,7 @@ Checked against the bitchat source on 2026-12-03 (`bitchat/Nostr/NostrProtocol.s
 1. Text only: no image, no link followed, no file fetched.
 2. At capture: keys and nicknames replaced by pseudonyms; personal data masked
    (`guard-engine::personal`).
-3. Stored on hiha only, not encrypted (owner, 2026-12-01), 12 months at most; never in Git
+3. Stored on the lab machine only, not encrypted (owner, 2026-12-01), 12 months at most; never in Git
    nor in a cloud session; never published as it is.
 4. Labels: first by a reference model, then a sample reviewed by a person, with four
    options per category (absent, recognised, present, extreme).

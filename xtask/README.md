@@ -7,8 +7,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 Qualification of nodus-guard: `cargo xtask doctor`, `cargo xtask qualif test` (T0: reuse,
 fmt, clippy, tests), `cargo xtask qualif build --targets linux,windows` (release builds of
-`nodus-guard` into `dist/`, cross-compiled with `cargo zigbuild` on hiha; macOS on the
-owner's Mac only). A test checks that every workflow runs on the hiha runner.
+`nodus-guard` into `dist/`, cross-compiled with `cargo zigbuild` on the lab runner; macOS on the
+owner's Mac only). Tests check that every workflow runs on the self-hosted runner and is started by hand only.
 
 `cargo xtask tools` checks that every durable tool has a complete tool sheet: it reads
 `docs/tools/criteria.toml` (what a durable tool is, the six sections, how much each must

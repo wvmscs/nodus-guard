@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Probe of milestone 0: do the inference engines build for every target? A workspace of
-# its own, outside T0, built by the `Probe` workflow on hiha.
+# its own, outside T0, built by the `Probe` workflow on the lab runner.
 [package]
 name = "engine-probe"
 version = "0.0.0"

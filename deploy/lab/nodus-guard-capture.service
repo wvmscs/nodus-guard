@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 William VITAL, FR (wvmscs)
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Text sample of the chosen bitchat geohashes on hiha. The geohashes are in
+# Text sample of the chosen bitchat geohashes on the lab machine. The geohashes are in
 # %h/nodus-guard-data/geohashes (one option per geohash: --geohash u09tv ...).
 # Install: docs/CAPTURE.md.
 [Unit]

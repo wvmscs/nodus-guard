@@ -13,7 +13,7 @@ The qualification of the repository: `doctor`, `qualif test` (T0), `qualif build
 The repository it lives in, found from its own place (`xtask/`). `qualif build` takes the
 targets from `--targets` (default `linux,windows`). `tools` reads
 `docs/tools/criteria.toml` and `docs/tools/registry.toml`. The workflow `Qualification`
-on hiha runs `qualif test` when it is started by hand, once a pull request is complete.
+on the lab runner runs `qualif test` when it is started by hand, once a pull request is complete.
 
 ## Data kept
 
@@ -40,7 +40,7 @@ binaries of each target, `SHA256SUMS` in the format of `sha256sum`.
 
 ## Recommendations and estimates
 
-Run `qualif test` before asking for a merge; on hiha it is the gate. Estimates (seen in
+Run `qualif test` before asking for a merge; on the lab runner it is the gate. Estimates (seen in
 cloud sessions, 2026-11): `target/` grows to several GB for a full T0 (about 5 to 10 GB
 with clippy and tests); a release build of one target takes some minutes and several GB of
 memory with thin LTO; the network is used only to download crates the first time.
