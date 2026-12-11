@@ -35,7 +35,8 @@ The screening cascade of nodus-guard.
 
 A file is read into memory (path or base64, 16 MiB at most) only when a detector checks
 its kind. `PolicyLlm` with `media: Image` is a vision model (policy `policy/image.txt`):
-it gets the caption and the image. Sound and video: no detector yet, unchecked.
+it gets the caption and the image, only of the types the operator lists (`only_types`;
+empty: every image). Sound and video: no detector yet, unchecked.
 
 ## Used by
 

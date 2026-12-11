@@ -64,6 +64,10 @@ struct ModelArgs {
     /// images are not checked and the node keeps them hidden.
     #[arg(long, global = true, requires = "model_url")]
     vision_model: Option<String>,
+    /// The image types given to the vision model, such as `image/jpeg,image/png`. A file of
+    /// another type is not sent: its categories stay unchecked. Default: every image.
+    #[arg(long, global = true, value_name = "TYPES", value_delimiter = ',')]
+    image_types: Vec<String>,
     /// The written policy for images (default: the one built in, `policy/image.txt`).
     #[arg(long, global = true, value_name = "FILE")]
     image_policy: Option<PathBuf>,
@@ -231,11 +235,14 @@ fn cascade(args: &ModelArgs) -> Result<(Cascade, Vec<Model>, bool)> {
     ))));
     if let Some(vision) = &args.vision_model {
         models.push(described(vision, Media::Image));
-        detectors.push(Box::new(PolicyLlm::new(config(
-            vision,
-            Media::Image,
-            read(&args.image_policy, IMAGE_POLICY)?,
-        ))));
+        detectors.push(Box::new(
+            PolicyLlm::new(config(
+                vision,
+                Media::Image,
+                read(&args.image_policy, IMAGE_POLICY)?,
+            ))
+            .only_types(args.image_types.clone()),
+        ));
     }
     Ok((Cascade::new(detectors), models, remote))
 }
@@ -553,6 +560,7 @@ mod tests {
             policy: None,
             vision_model: Some("v".into()),
             image_policy: None,
+            image_types: Vec::new(),
             remote,
             language_prompt: None,
             translate_prompt: None,
