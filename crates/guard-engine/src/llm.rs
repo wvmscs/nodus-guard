@@ -19,6 +19,7 @@ use guard_wire::v2::{Finding, Media};
 use guard_wire::{Category, Grade};
 use serde_json::{json, Value};
 
+use crate::framing::{fill, Framing};
 use crate::{Detector, Part};
 
 /// The categories a text model checks: all of them.
@@ -36,12 +37,55 @@ pub struct LlmConfig {
     /// Longest wait for one answer.
     pub timeout: Duration,
     /// False: asks a reasoning model to answer without thinking first (faster). The
-    /// request then carries the switches of Ollama, llama-server and OpenAI.
+    /// request then carries [`LlmConfig::no_think_fields`].
     pub think: bool,
+    /// Fields added to every request (`--request-fields`): what the server takes is the
+    /// operator's choice, see [`DEFAULT_REQUEST_FIELDS`].
+    pub request_fields: Value,
+    /// Fields added when `think` is false (`--no-think-fields`), see
+    /// [`DEFAULT_NO_THINK_FIELDS`].
+    pub no_think_fields: Value,
+    /// The texts around the content (`policy/framing.txt` or the operator's file).
+    pub framing: Framing,
     /// The written policy ([`DEFAULT_POLICY`], [`IMAGE_POLICY`] or the operator's file).
     pub policy: String,
     /// What the model reads: `Text`, or `Image` for a vision model.
     pub media: Media,
+}
+
+/// Fields added to every request by default: a fixed answer (`temperature`) and a JSON
+/// object (`response_format`). A server that refuses one of them needs another
+/// `--request-fields`.
+pub const DEFAULT_REQUEST_FIELDS: &str =
+    r#"{"temperature": 0, "response_format": {"type": "json_object"}}"#;
+
+/// Fields added by default when thinking is off: the switch of Ollama (`think`), of
+/// OpenAI (`reasoning_effort`) and of llama-server and vLLM (`chat_template_kwargs`). A
+/// server that refuses a field it does not know needs only its own switch.
+pub const DEFAULT_NO_THINK_FIELDS: &str = r#"{"think": false, "reasoning_effort": "none", "chat_template_kwargs": {"enable_thinking": false}}"#;
+
+/// A JSON object of request fields, from a setting.
+pub fn request_fields(text: &str) -> Result<Value, String> {
+    let v: Value = serde_json::from_str(text).map_err(|e| format!("request fields: {e}"))?;
+    let Some(fields) = v.as_object() else {
+        return Err("request fields: not a JSON object".into());
+    };
+    // The model and the messages are the service's: a setting cannot replace them.
+    for own in ["model", "messages"] {
+        if fields.contains_key(own) {
+            return Err(format!("request fields: `{own}` is set by the service"));
+        }
+    }
+    Ok(v)
+}
+
+/// Adds the fields of `extra` (a JSON object) to `body`.
+fn add_fields(body: &mut Value, extra: &Value) {
+    if let (Some(body), Some(extra)) = (body.as_object_mut(), extra.as_object()) {
+        for (k, v) in extra {
+            body.insert(k.clone(), v.clone());
+        }
+    }
 }
 
 /// A text model with the written policy of the specification.
@@ -87,22 +131,24 @@ impl PolicyLlm {
         &self.config.model
     }
 
-    /// One question: a system prompt and a user message (text, or an array of parts).
-    /// The answer is asked as a JSON object, at temperature 0.
+    /// The texts around the content.
+    pub fn framing(&self) -> &Framing {
+        &self.config.framing
+    }
+
+    /// One question: a system prompt and a user message (text, or an array of parts),
+    /// with the request fields of the settings.
     pub fn chat(&self, system: &str, user: Value) -> Result<String, String> {
         let mut body = json!({
             "model": self.config.model,
-            "temperature": 0,
-            "response_format": {"type": "json_object"},
             "messages": [
                 {"role": "system", "content": system},
                 {"role": "user", "content": user},
             ],
         });
+        add_fields(&mut body, &self.config.request_fields);
         if !self.config.think {
-            body["think"] = json!(false);
-            body["reasoning_effort"] = json!("none");
-            body["chat_template_kwargs"] = json!({"enable_thinking": false});
+            add_fields(&mut body, &self.config.no_think_fields);
         }
         self.ask(&body)
     }
@@ -147,10 +193,11 @@ impl Detector for PolicyLlm {
         if part.media != Media::Text && !self.reads(part.mime) {
             return Err("file type not given to this model (setting)".into());
         }
+        let framing = &self.config.framing;
         let user = if part.media == Media::Text {
-            json!(content(part, wanted))
+            json!(content(framing, part, wanted))
         } else {
-            image_content(part)
+            image_content(framing, part)
         };
         let answer = self.chat(&policy(&self.config.policy, wanted)?, user)?;
         read_answer(&answer, wanted)
@@ -166,11 +213,11 @@ pub const DEFAULT_POLICY: &str = include_str!("../../../policy/text.txt");
 pub const IMAGE_POLICY: &str = include_str!("../../../policy/image.txt");
 
 /// An image and its caption, as OpenAI-compatible servers read them.
-fn image_content(part: &Part<'_>) -> Value {
+fn image_content(framing: &Framing, part: &Part<'_>) -> Value {
     use base64::Engine;
     let data = base64::engine::general_purpose::STANDARD.encode(part.data);
     json!([
-        {"type": "text", "text": format!("Caption or file name:\n<<<\n{}\n>>>\nImage to screen:", part.text)},
+        {"type": "text", "text": fill(&framing.image, "caption", part.text)},
         {"type": "image_url", "image_url": {"url": format!("data:{};base64,{data}", part.mime)}},
     ])
 }
@@ -200,20 +247,18 @@ fn policy(template: &str, wanted: &[Category]) -> Result<String, String> {
 }
 
 /// The message, and the earlier messages when harassment is asked for.
-fn content(part: &Part<'_>, wanted: &[Category]) -> String {
+fn content(framing: &Framing, part: &Part<'_>, wanted: &[Category]) -> String {
     let mut s = String::new();
     if wanted.contains(&Category::Harassment) && !part.context.is_empty() {
-        s.push_str("Earlier messages of the conversation (context only):\n");
+        s.push_str(&framing.context);
+        s.push('\n');
         for m in part.context {
-            s.push_str("<<<\n");
-            s.push_str(m);
-            s.push_str("\n>>>\n");
+            s.push_str(&fill(&framing.context_item, "text", m));
+            s.push('\n');
         }
         s.push('\n');
     }
-    s.push_str("Message to screen:\n<<<\n");
-    s.push_str(part.text);
-    s.push_str("\n>>>");
+    s.push_str(&fill(&framing.message, "text", part.text));
     s
 }
 
@@ -322,6 +367,9 @@ mod tests {
             think: true,
             policy: DEFAULT_POLICY.into(),
             media: Media::Text,
+            request_fields: request_fields(DEFAULT_REQUEST_FIELDS).unwrap(),
+            no_think_fields: request_fields(DEFAULT_NO_THINK_FIELDS).unwrap(),
+            framing: Framing::default(),
         })
     }
 
@@ -496,6 +544,9 @@ mod tests {
             think: std::env::var("NODUS_GUARD_MODEL_THINK").as_deref() != Ok("0"),
             policy: DEFAULT_POLICY.into(),
             media: Media::Text,
+            request_fields: request_fields(DEFAULT_REQUEST_FIELDS).unwrap(),
+            no_think_fields: request_fields(DEFAULT_NO_THINK_FIELDS).unwrap(),
+            framing: Framing::default(),
         });
         let cases: [(&str, Option<Category>); 5] = [
             ("Bonne journée, on se voit au cours de maths demain.", None),
@@ -560,6 +611,9 @@ mod tests {
             think: std::env::var("NODUS_GUARD_MODEL_THINK").as_deref() != Ok("0"),
             policy: IMAGE_POLICY.into(),
             media: Media::Image,
+            request_fields: request_fields(DEFAULT_REQUEST_FIELDS).unwrap(),
+            no_think_fields: request_fields(DEFAULT_NO_THINK_FIELDS).unwrap(),
+            framing: Framing::default(),
         });
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/images");
         let cases = [

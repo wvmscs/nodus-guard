@@ -20,14 +20,17 @@ running all the time (transport T2, HTTP); `agent` is the same service behind a 
 - The settings, on the command line, set by the operator in the node's setting:
   `--model-url` and `--model` (the text model, behind an OpenAI-compatible server),
   `--api-key-env`, `--model-timeout-s` (25), `--policy` (the written policy, default
-  `policy/text.txt` built in), `--no-think`, `--remote` (allows a server outside this
+  `policy/text.txt` built in), `--no-think` with `--no-think-fields` (the fields that turn
+  thinking off), `--request-fields` (fields added to every request), `--framing` (the
+  texts around a content, default `policy/framing.txt` built in), `--max-text-chars`
+  (8000), `--remote` (allows a server outside this
   machine), `--vision-model` (a vision model on the same server, for images) and
   `--image-policy` (default `policy/image.txt` built in; without `--vision-model` it is
   ignored), `--image-types` (the image types given to the vision model, separated by
   commas; default: every image; an image of another type is not sent and stays
   unchecked), `--language-prompt`, `--translate-prompt`, `--correct-prompt` (defaults
   `policy/language.txt`, `translate.txt`, `correct.txt` built in) and `--languages` (the
-  languages listed in the capabilities, default `fr,en,de,es,it,pt,ar`).
+  languages listed in the capabilities; none by default).
 - `serve`: the requests of HTTP clients (B2 nodes) on the listening point `--listen`
   (`unix:/path`, or address and port), with the key of `B2_AI_KEY` when it is set. On a
   point other machines can reach, the service does not start without a key, unless
@@ -87,9 +90,10 @@ documentation). No `/metrics` yet.
 Version 1 (T1) exposes no metrics: the node sees the exit status (0: findings, 2: not
 analysed, the content stays hidden) and the duration. `language`, `translate` and
 `correct` exit with 0 (answer on standard output), 2 (no answer: model failed or answered
-badly, wrong version, text empty or longer than 8,000 characters; the reason on standard
-error) or 1 (wrong settings, such as no `--model-url`/`--model`, or a request over
-256 KiB). `nodus-guard capabilities` says
+badly, wrong version, text empty or longer than `--max-text-chars` (8,000 by default);
+the reason on standard error) or 1 (wrong settings, such as no `--model-url`/`--model`, or
+a request over 256 KiB, or over 6 bytes a character of `--max-text-chars` plus 64 KiB when
+that is larger). `nodus-guard capabilities` says
 what is checked; it does not list the types of `--image-types`. An image dropped by that
 setting shows only as `unchecked` in the answer, with no journal line and no counter. Planned at milestone J4: OTLP export and more measures (durations per
 cascade step, load, memory, cloud calls and cost; never a content), see
@@ -157,7 +161,8 @@ cascade step, load, memory, cloud calls and cost; never a content), see
   loads); text and image models together need both in GPU memory.
 - Language, translation, correction: one call to the text model each; a translation
   without `from` makes two (the language first, as small models often give the target
-  as the source), none when the text is already in the target language, texts of 8,000 characters at most.
+  as the source), none when the text is already in the target language, texts of `--max-text-chars`
+  characters at most (8,000 by default).
   Network (computed): the prompt (about 1 KB) plus the text, and back an answer about as
   long as the text: up to about 25 KB each way for 8,000 Latin characters, about 50 KB
   in Arabic or Cyrillic (2 bytes a character). Memory (computed): the request is read

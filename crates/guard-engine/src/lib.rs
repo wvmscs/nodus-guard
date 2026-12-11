@@ -20,6 +20,7 @@ use std::time::Instant;
 use guard_wire::v2::{self, Finding, Media, MediaRef, ScreenAnswer, ScreenRequest, Source, Status};
 use guard_wire::{Category, Grade};
 
+pub mod framing;
 pub mod llm;
 /// URLs, as the HTTP client reads them.
 pub use ureq::http::Uri;

@@ -26,6 +26,9 @@ The rules common to all agents are in `AGENTS.md`, imported here:
 - A durable tool added or changed (binary, `xtask` command, script, systemd service):
   before a push, run the agent `tool-quality` (`.claude/agents/tool-quality.md`) and correct
   its sheet in `docs/tools/`. A throwaway script goes into a `scratch/` directory.
+- Before a push that changes code, run the agent `code-quality`
+  (`.claude/agents/code-quality.md`) and correct what it finds, or report a finding you
+  cannot correct to the coordinator.
 - Report to the coordinator of the project. Only the coordinator writes to the owner, asks
   the questions and posts to Slack (channel `#ouroboros-dev`, prefix `[guard]`). When the
   owner writes in a thread, the thread answers briefly.

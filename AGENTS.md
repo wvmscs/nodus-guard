@@ -72,6 +72,11 @@ T0 runs `reuse lint`, `cargo fmt --all -- --check`, `cargo clippy --workspace --
     `scratch/` directory, or into `docs/tools/registry.toml` with an end date. The
     criteria are in `docs/tools/criteria.toml`; `cargo xtask tools` checks them, and T0
     with it. When a tool is added or changed, Claude Code runs its agent `tool-quality`.
+15. **No hard-coded assumption about what the project does not control** (what a model reads
+    or accepts, provider behaviour, file types, limits and formats of other programs): it is
+    a setting with a stated default, or the code reads it at run time, or the code states
+    its source and a check fails when it changes; Claude Code runs its agent `code-quality`
+    before each push of code.
 
 ## Development and qualification
 

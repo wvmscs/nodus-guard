@@ -131,13 +131,17 @@ ou plus récent).
 | `--model` | Nom du modèle sur ce serveur. |
 | `--api-key-env` | Nom de la variable d'environnement qui contient la clé d'accès du serveur, s'il en faut une. |
 | `--model-timeout-s` | Attente maximale du modèle (25 s par défaut). Avec les images, mettez le `timeout_s` du nœud au double ou plus. |
-| `--no-think` | Demande à un modèle qui raisonne (Qwen 3.5…) de répondre sans réfléchir d'abord. Sur la machine du labo, Qwen 3.5 répond alors en 1 s environ au lieu de 8 à 53 s, avec les mêmes réponses. |
+| `--no-think` | Demande à un modèle qui raisonne (Qwen 3.5…) de répondre sans réfléchir d'abord. Sur la machine du labo, Qwen 3.5 répond alors en 1 s environ au lieu de 8 à 53 s, avec les mêmes réponses. La requête porte alors les champs de `--no-think-fields`. |
+| `--no-think-fields` | Les champs qui coupent la réflexion, en objet JSON. Par défaut : `{"think": false, "reasoning_effort": "none", "chat_template_kwargs": {"enable_thinking": false}}`, les interrupteurs d'Ollama, d'OpenAI, et de llama-server ou vLLM. Si votre serveur refuse un champ qu'il ne connaît pas, gardez seulement le sien, par exemple `--no-think-fields '{"think": false}'` pour Ollama. |
+| `--request-fields` | Champs ajoutés à chaque requête au modèle, en objet JSON. Par défaut : `{"temperature": 0, "response_format": {"type": "json_object"}}` (toujours la même réponse, en objet JSON). Si votre serveur refuse un champ, retirez-le, par exemple `--request-fields '{"temperature": 0}'`. |
 | `--policy` | Un fichier avec la consigne écrite donnée au modèle (par défaut : `policy/text.txt` du dépôt, intégré au programme). Modifiez une copie et donnez-la ici : pas de nouvelle compilation. |
 | `--vision-model` | Modèle de vision sur le même serveur, pour les images (`gemma4`). Sans lui, les images restent cachées. |
 | `--image-policy` | Consigne écrite pour les images (par défaut : `policy/image.txt`). |
 | `--image-types` | Types d'images donnés au modèle de vision, séparés par des virgules (`image/jpeg,image/png`). Une image d'un autre type n'est pas envoyée : elle reste cachée, « non vérifiée ». Par défaut : toutes les images. Réglez-le selon ce que lit votre modèle de vision. |
 | `--language-prompt`, `--translate-prompt`, `--correct-prompt` | Consignes de `language`, `translate`, `correct` (par défaut : `policy/language.txt`, `translate.txt`, `correct.txt`). |
-| `--languages` | Langues annoncées dans les capacités (par défaut : `fr,en,de,es,it,pt,ar`, essayées sur la machine du labo). Les autres langues marchent aussi, moins sûrement. |
+| `--framing` | Les textes mis autour de chaque contenu donné au modèle, comme « Message to screen: » (par défaut : `policy/framing.txt`, intégré). Le fichier explique ses sections. Modifiez une copie et donnez-la ici : pas de nouvelle compilation. |
+| `--max-text-chars` | Plus long texte accepté par `language`, `translate` et `correct`, en caractères (8000 par défaut). Un texte plus long est refusé. Réglez-le selon ce que votre modèle traite bien. |
+| `--languages` | Langues annoncées dans les capacités, séparées par des virgules. Aucune par défaut : le service ne sait pas quelles langues votre modèle lit bien. N'indiquez que celles essayées avec votre modèle. Avec Qwen 3.5, `fr,en,de,es,it,pt,ar` ont été essayées sur la machine du labo. Les autres langues marchent aussi, moins sûrement. |
 | `--remote` | Obligatoire quand le serveur n'est pas sur cette machine : le contenu en sort alors, et les capacités disent `"remote": true`. |
 
 Sans `--model-url` ni `--model`, seules les données personnelles sont vérifiées (sans

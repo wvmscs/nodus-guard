@@ -17,8 +17,8 @@ use serde_json::{json, Value};
 
 use crate::llm::PolicyLlm;
 
-/// The longest text these functions take, in characters. A longer one is an error: a
-/// small model loses parts of a long text.
+/// The default longest text these functions take, in characters (`--max-text-chars`). A
+/// longer one is an error. How long a text a model handles well depends on the model.
 pub const MAX_TEXT_CHARS: usize = 8000;
 
 /// The prompts built in (`policy/*.txt` of the repository).
@@ -48,17 +48,32 @@ impl Default for Prompts {
 pub struct TextTools {
     llm: PolicyLlm,
     prompts: Prompts,
+    max_text_chars: usize,
 }
 
 impl TextTools {
     pub fn new(llm: PolicyLlm, prompts: Prompts) -> TextTools {
-        TextTools { llm, prompts }
+        TextTools {
+            llm,
+            prompts,
+            max_text_chars: MAX_TEXT_CHARS,
+        }
+    }
+
+    /// Sets the longest text taken, in characters (`--max-text-chars`).
+    pub fn with_max_text_chars(mut self, chars: usize) -> TextTools {
+        self.max_text_chars = chars;
+        self
     }
 
     /// The language of a text.
     pub fn language(&self, r: &LanguageRequest) -> Result<LanguageAnswer, String> {
-        check_text(&r.text)?;
-        let v = self.ask(&self.prompts.language, "Message:", &r.text)?;
+        check_text(&r.text, self.max_text_chars)?;
+        let v = self.ask(
+            &self.prompts.language,
+            &self.llm.framing().language,
+            &r.text,
+        )?;
         let lang = read_code(&v, "lang")?;
         let score = v
             .get("score")
@@ -74,7 +89,7 @@ impl TextTools {
 
     /// A text in another language.
     pub fn translate(&self, r: &TranslateRequest) -> Result<TranslateAnswer, String> {
-        check_text(&r.text)?;
+        check_text(&r.text, self.max_text_chars)?;
         let to = code(&r.to).ok_or("to: not a language code")?;
         let from = match &r.from {
             Some(f) => Some(code(f).ok_or("from: not a language code")?),
@@ -107,8 +122,8 @@ impl TextTools {
             .translate
             .replace("{to}", &to)
             .replace("{from}", &hint);
-        let v = self.ask(&prompt, "Message to translate:", &r.text)?;
-        let text = read_text(&v, "text")?;
+        let v = self.ask(&prompt, &self.llm.framing().translate, &r.text)?;
+        let text = read_text(&v, "text", &self.llm.framing().translate)?;
         let from = match from {
             Some(f) => f,
             None => read_code(&v, "from")?,
@@ -122,7 +137,7 @@ impl TextTools {
 
     /// A text with its mistakes corrected, and the passages the model is not sure of.
     pub fn correct(&self, r: &CorrectRequest) -> Result<CorrectAnswer, String> {
-        check_text(&r.text)?;
+        check_text(&r.text, self.max_text_chars)?;
         let hint = match &r.lang {
             Some(l) => format!(
                 " The message is in the language {}.",
@@ -131,8 +146,8 @@ impl TextTools {
             None => String::new(),
         };
         let prompt = self.prompts.correct.replace("{lang}", &hint);
-        let v = self.ask(&prompt, "Message to correct:", &r.text)?;
-        let text = read_text(&v, "text")?;
+        let v = self.ask(&prompt, &self.llm.framing().correct, &r.text)?;
+        let text = read_text(&v, "text", &self.llm.framing().correct)?;
         let doubts = match v.get("doubts") {
             None | Some(Value::Null) => Vec::new(),
             Some(Value::Array(list)) => list
@@ -148,19 +163,21 @@ impl TextTools {
         })
     }
 
-    fn ask(&self, prompt: &str, label: &str, text: &str) -> Result<Value, String> {
-        let user = format!("{label}\n<<<\n{text}\n>>>");
+    fn ask(&self, prompt: &str, framing: &str, text: &str) -> Result<Value, String> {
+        let user = crate::framing::fill(framing, "text", text);
         let answer = self.llm.chat(prompt, json!(user))?;
         read_object(&answer)
     }
 }
 
-fn check_text(text: &str) -> Result<(), String> {
+fn check_text(text: &str, max: usize) -> Result<(), String> {
     if text.trim().is_empty() {
         return Err("text: empty".into());
     }
-    if text.chars().count() > MAX_TEXT_CHARS {
-        return Err(format!("text: more than {MAX_TEXT_CHARS} characters"));
+    if text.chars().count() > max {
+        return Err(format!(
+            "text: more than {max} characters (--max-text-chars)"
+        ));
     }
     Ok(())
 }
@@ -179,17 +196,21 @@ fn read_code(v: &Value, field: &str) -> Result<String, String> {
         .ok_or_else(|| format!("model: no language code in {field}"))
 }
 
-/// A text of the answer. Some small models copy the marks around the message
-/// (`<<<`, `>>>`): they are taken off.
-fn read_text(v: &Value, field: &str) -> Result<String, String> {
+/// A text of the answer. Some small models copy the marks around the message (the lines
+/// around `{text}` in `framing`, `<<<` and `>>>` by default): they are taken off.
+fn read_text(v: &Value, field: &str, framing: &str) -> Result<String, String> {
     let t = v
         .get(field)
         .and_then(Value::as_str)
         .ok_or_else(|| format!("model: no {field}"))?;
     let t = t.trim();
-    let t = match t.strip_prefix("<<<").and_then(|t| t.strip_suffix(">>>")) {
-        Some(inner) => inner.trim(),
-        None => t,
+    let t = match crate::framing::marks(framing) {
+        (Some(open), Some(close)) => match t.strip_prefix(open).and_then(|t| t.strip_suffix(close))
+        {
+            Some(inner) => inner.trim(),
+            None => t,
+        },
+        _ => t,
     };
     if t.is_empty() {
         return Err(format!("model: no {field}"));
@@ -294,6 +315,10 @@ mod tests {
             think: false,
             policy: String::new(),
             media: Media::Text,
+            request_fields: crate::llm::request_fields(crate::llm::DEFAULT_REQUEST_FIELDS).unwrap(),
+            no_think_fields: crate::llm::request_fields(crate::llm::DEFAULT_NO_THINK_FIELDS)
+                .unwrap(),
+            framing: crate::framing::Framing::default(),
         });
         TextTools::new(llm, Prompts::default())
     }
@@ -431,6 +456,9 @@ mod tests {
         assert!(t.language(&lang("  ")).unwrap_err().contains("empty"));
         let long = "a".repeat(MAX_TEXT_CHARS + 1);
         assert!(t.correct(&correct(&long)).unwrap_err().contains("8000"));
+        let short = tools("http://127.0.0.1:1/v1".into()).with_max_text_chars(10);
+        let e = short.correct(&correct("onze lettres")).unwrap_err();
+        assert!(e.contains("more than 10"), "{e}");
     }
 
     #[test]
@@ -464,6 +492,11 @@ mod tests {
                 think: std::env::var("NODUS_GUARD_MODEL_THINK").as_deref() != Ok("0"),
                 policy: String::new(),
                 media: Media::Text,
+                request_fields: crate::llm::request_fields(crate::llm::DEFAULT_REQUEST_FIELDS)
+                    .unwrap(),
+                no_think_fields: crate::llm::request_fields(crate::llm::DEFAULT_NO_THINK_FIELDS)
+                    .unwrap(),
+                framing: crate::framing::Framing::default(),
             }),
             Prompts::default(),
         );
