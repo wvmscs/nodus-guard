@@ -13,7 +13,7 @@ current b2, with no administrator rights:
 - `b2-update.service` (`deploy/b2-update/`) is the one place that updates b2 for the user
   account. It compares the b2 of `B2_SOURCE` with `~/.local/bin/b2`. When they differ, it
   runs `b2 service install` (NodusRetis `docs/SERVICE.md`): the new b2 is copied to
-  `~/.local/bin/b2`, and the account's `nodusretis` service restarts with it, on the data
+  `~/.local/bin/b2` (`B2_INSTALLED`; the script checks it after the install), and the account's `nodusretis` service restarts with it, on the data
   folder it already uses. Then it restarts each service listed in `B2_RESTART` that runs,
   so that each one runs the new b2. It runs when the account's services start, and by
   hand after a new b2 build.
@@ -47,10 +47,15 @@ account.
    ```
 
 2. Edit `~/.config/b2-update/b2-update.env`: `B2_SOURCE` (the b2 to install),
-   `B2_RESTART` (the services to restart after an update, separated by spaces).
-3. Edit `~/.config/nodus-guard/agent.env`: `B2_DIR` (the data folder of the node, full
-   path), `B2_RUN_ARGS` (the arguments of `b2 run`, often empty), `NODUS_GUARD_ARGS`
-   (the options of `nodus-guard agent`).
+   `B2_INSTALLED` (where `b2 service install` puts b2), `B2_UPDATE_SCRIPT` (the script
+   in the clone), `B2_RESTART` (the services to restart after an update, separated by
+   spaces).
+3. Edit `~/.config/nodus-guard/agent.env`: `B2` and `NODUS_GUARD` (the programs),
+   `B2_DIR` (the data folder of the node), `B2_RUN_ARGS` (the arguments of `b2 run`,
+   often empty), `NODUS_GUARD_ARGS` (the options of `nodus-guard agent`: `--client` for
+   each node allowed to ask, `--languages`…). Full paths only. systemd cuts
+   `B2_RUN_ARGS` and `NODUS_GUARD_ARGS` at each space and does not read quotes: write a
+   value without spaces, such as `--request-fields={"temperature":0}`.
 4. Enable and start the services:
 
    ```sh
@@ -77,8 +82,8 @@ restart.
 ## How it behaves
 
 - `b2-update` restarts only the services of `B2_RESTART` that run (`try-restart`), without
-  waiting for them. When the install fails, it restarts nothing and the journal gives the
-  reason (lines `b2-update:`).
+  waiting for them. When the install fails, or `B2_INSTALLED` is not the new b2 after it,
+  it restarts nothing and the journal gives the reason (lines `b2-update:`).
 - The update compares the two files byte by byte (`cmp`).
 - With no `nodusretis` service yet, `b2 service install` writes one for b2's default data
   folder (and starts it when a node is there): that is how b2 installs itself.

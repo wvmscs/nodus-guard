@@ -15,15 +15,18 @@ agent` on it). Files: `deploy/b2-update/`, `deploy/agent/`. Criteria:
 
 - `%h/.config/b2-update/b2-update.env`, written by the operator from
   `deploy/b2-update/b2-update.env`: `B2_SOURCE` (the b2 to install; empty: no update),
-  `B2_RESTART` (user services to restart after an update).
-- `%h/.config/nodus-guard/agent.env`, from `deploy/agent/agent.env`: `B2_DIR` (the data
-  folder of the node), `B2_RUN_ARGS` (arguments of `b2 run`), `NODUS_GUARD_ARGS` (the
-  options of `nodus-guard agent`).
-- Paths of the service files, which the operator may change in a copy of the files:
-  `%h/.cargo/bin/nodus-guard` (where `cargo install` puts it), `%h/nodus-guard/deploy/`
-  (the clone of this repository) and `%h/.local/bin/b2` (where `b2 service install` puts
-  b2).
-- `b2-update.sh` compares `B2_SOURCE` with `~/.local/bin/b2` byte by byte (`cmp`). When
+  `B2_INSTALLED` (where `b2 service install` puts b2: `~/.local/bin/b2`, NodusRetis
+  `docs/SERVICE.md`), `B2_UPDATE_SCRIPT` (the script), `B2_RESTART` (user services to
+  restart after an update).
+- `%h/.config/nodus-guard/agent.env`, from `deploy/agent/agent.env`: `B2` and
+  `NODUS_GUARD` (the programs), `B2_DIR` (the data folder of the node), `B2_RUN_ARGS`
+  (arguments of `b2 run`), `NODUS_GUARD_ARGS` (the options of `nodus-guard agent`).
+  systemd cuts the last two at each space and reads no quotes: a value is written without
+  spaces.
+- The service files name only the two settings files and `/bin/sh`, `/usr/bin/env`.
+- `b2-update.sh` compares `B2_SOURCE` with `B2_INSTALLED` byte by byte (`cmp`), and
+  again after `b2 service install`: when they still differ, it fails and restarts
+  nothing. When
   they differ, it reads the line `Environment=B2_HOME=` of
   `$XDG_CONFIG_HOME/systemd/user/nodusretis.service` (default `~/.config`; format written
   by `b2 service install`, NodusRetis `crates/b2-cli/src/service.rs`) to give
@@ -50,7 +53,8 @@ agent` on it). Files: `deploy/b2-update/`, `deploy/agent/`. Criteria:
 - No metrics endpoint. The journal (`journalctl --user -u b2-update -u nodus-guard-b2 -u
   nodus-guard-agent`) holds the lines `b2-update:` (no update, up to date, installing,
   restarting a service, or the reason of a refusal: `B2_SOURCE` not a program, no
-  `B2_HOME` line, a service not restarted), the output of `b2 service install`, the lines
+  `B2_HOME` line, `B2_INSTALLED` not the new b2 after the install, a service not
+  restarted), the output of `b2 service install`, the lines
   of the B2 node, then those of `nodus-guard agent`.
 - `systemctl --user status b2-update nodus-guard-b2 nodus-guard-agent` shows their state.
 

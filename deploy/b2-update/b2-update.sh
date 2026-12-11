@@ -3,13 +3,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # The one place that updates b2 for this user account. When the b2 of B2_SOURCE differs
-# from the installed b2 (~/.local/bin/b2), it runs `b2 service install` (the account's
+# from the installed b2 (B2_INSTALLED), it runs `b2 service install` (the account's
 # `nodusretis` service keeps its data folder and runs the new b2), then restarts the
 # user services listed in B2_RESTART, so that each one runs the new b2. Changes nothing
 # when B2_SOURCE is empty or when both files are the same.
 set -eu
 
-installed="$HOME/.local/bin/b2"
+installed="${B2_INSTALLED:?set B2_INSTALLED, where b2 service install puts b2}"
 unit="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/nodusretis.service"
 
 if [ -z "${B2_SOURCE:-}" ]; then
@@ -38,6 +38,12 @@ else
     # No `nodusretis` service yet: b2 installs it for its default folder.
     echo "b2-update: installing $B2_SOURCE"
     "$B2_SOURCE" service install
+fi
+# `b2 service install` must have put B2_SOURCE at B2_INSTALLED: else the services would
+# restart with another b2.
+if ! cmp -s "$B2_SOURCE" "$installed"; then
+    echo "b2-update: $installed is not $B2_SOURCE after the install: nothing restarted" >&2
+    exit 1
 fi
 for service in ${B2_RESTART:-}; do
     echo "b2-update: restarting $service"

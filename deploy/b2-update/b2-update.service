@@ -12,7 +12,7 @@ Before=nodus-guard-b2.service
 [Service]
 Type=oneshot
 EnvironmentFile=%h/.config/b2-update/b2-update.env
-ExecStart=/bin/sh %h/nodus-guard/deploy/b2-update/b2-update.sh
+ExecStart=/bin/sh ${B2_UPDATE_SCRIPT}
 
 [Install]
 WantedBy=default.target

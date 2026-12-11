@@ -13,7 +13,8 @@ After=nodus-guard-b2.service
 [Service]
 Type=simple
 EnvironmentFile=%h/.config/nodus-guard/agent.env
-ExecStart=%h/.cargo/bin/nodus-guard agent --b2 %h/.local/bin/b2 --b2-dir ${B2_DIR} $NODUS_GUARD_ARGS
+# The program is a setting: systemd takes no variable as the program, /usr/bin/env runs it.
+ExecStart=/usr/bin/env ${NODUS_GUARD} agent --b2 ${B2} --b2-dir ${B2_DIR} $NODUS_GUARD_ARGS
 Restart=on-failure
 RestartSec=30
 

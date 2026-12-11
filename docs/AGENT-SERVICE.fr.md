@@ -13,7 +13,7 @@ avec le b2 à jour, sans droits d'administrateur :
 - `b2-update.service` (`deploy/b2-update/`) est le seul endroit qui met b2 à jour pour le
   compte. Il compare le b2 de `B2_SOURCE` à `~/.local/bin/b2`. S'ils diffèrent, il lance
   `b2 service install` (NodusRetis `docs/SERVICE.md`) : le nouveau b2 est copié dans
-  `~/.local/bin/b2`, et le service `nodusretis` du compte redémarre avec lui, sur le
+  `~/.local/bin/b2` (`B2_INSTALLED` ; le script le vérifie après l'installation), et le service `nodusretis` du compte redémarre avec lui, sur le
   dossier qu'il utilise déjà. Ensuite il redémarre chaque service de `B2_RESTART` qui
   tourne, pour que chacun utilise le nouveau b2. Il tourne au démarrage des services du
   compte, et à la main après une nouvelle compilation de b2.
@@ -47,11 +47,15 @@ dans chaque compte.
    ```
 
 2. Modifiez `~/.config/b2-update/b2-update.env` : `B2_SOURCE` (le b2 à installer),
-   `B2_RESTART` (les services à redémarrer après une mise à jour, séparés par des
-   espaces).
-3. Modifiez `~/.config/nodus-guard/agent.env` : `B2_DIR` (le dossier de données du nœud,
-   chemin complet), `B2_RUN_ARGS` (les arguments de `b2 run`, souvent vide),
-   `NODUS_GUARD_ARGS` (les options de `nodus-guard agent`).
+   `B2_INSTALLED` (où `b2 service install` met b2), `B2_UPDATE_SCRIPT` (le script dans
+   le clone), `B2_RESTART` (les services à redémarrer après une mise à jour, séparés par
+   des espaces).
+3. Modifiez `~/.config/nodus-guard/agent.env` : `B2` et `NODUS_GUARD` (les programmes),
+   `B2_DIR` (le dossier de données du nœud), `B2_RUN_ARGS` (les arguments de `b2 run`,
+   souvent vide), `NODUS_GUARD_ARGS` (les options de `nodus-guard agent` : `--client`
+   pour chaque nœud autorisé, `--languages`…). Chemins complets seulement. systemd coupe
+   `B2_RUN_ARGS` et `NODUS_GUARD_ARGS` à chaque espace et ne lit pas les guillemets :
+   écrivez une valeur sans espace, par exemple `--request-fields={"temperature":0}`.
 4. Activez et démarrez les services :
 
    ```sh
@@ -78,8 +82,9 @@ redémarrage.
 ## Fonctionnement
 
 - `b2-update` ne redémarre que les services de `B2_RESTART` qui tournent
-  (`try-restart`), sans les attendre. Si l'installation échoue, il ne redémarre rien et le
-  journal donne la raison (lignes `b2-update:`).
+  (`try-restart`), sans les attendre. Si l'installation échoue, ou si `B2_INSTALLED`
+  n'est pas le nouveau b2 après elle, il ne redémarre rien et le journal donne la raison
+  (lignes `b2-update:`).
 - La mise à jour compare les deux fichiers octet par octet (`cmp`).
 - S'il n'y a pas encore de service `nodusretis`, `b2 service install` en écrit un pour le
   dossier par défaut de b2 (et le démarre si un nœud s'y trouve) : c'est ainsi que b2

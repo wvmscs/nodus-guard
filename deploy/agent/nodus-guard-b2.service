@@ -13,7 +13,8 @@ After=network-online.target b2-update.service
 [Service]
 Type=simple
 EnvironmentFile=%h/.config/nodus-guard/agent.env
-ExecStart=%h/.local/bin/b2 --data-dir ${B2_DIR} run $B2_RUN_ARGS
+# The program is a setting: systemd takes no variable as the program, /usr/bin/env runs it.
+ExecStart=/usr/bin/env ${B2} --data-dir ${B2_DIR} run $B2_RUN_ARGS
 # The restart policy of `b2 service install` (NodusRetis docs/SERVICE.md): started again
 # after a crash or a panic wipe (status 75), never after another failure (a wrong B2_PIN
 # tried again and again wipes the node).
