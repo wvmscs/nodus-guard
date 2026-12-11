@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: 2026 William VITAL, FR (wvmscs)
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# The analysis node of B2 (transport T3): `nodus-guard agent` on the B2 node of
+# nodus-guard-b2.service. It starts after that node, and stops and starts with it.
+# Settings: %h/.config/nodus-guard/agent.env (example: agent.env next to this file).
+# Install: docs/AGENT-SERVICE.md.
+[Unit]
+Description=nodus-guard: analysis node of B2 (T3)
+BindsTo=nodus-guard-b2.service
+After=nodus-guard-b2.service
+
+[Service]
+Type=simple
+EnvironmentFile=%h/.config/nodus-guard/agent.env
+# The program is a setting: systemd takes no variable as the program, /usr/bin/env runs it.
+ExecStart=/usr/bin/env ${NODUS_GUARD} agent --b2 ${B2} --b2-dir ${B2_DIR} $NODUS_GUARD_ARGS
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=default.target
