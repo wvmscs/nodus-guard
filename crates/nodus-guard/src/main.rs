@@ -147,9 +147,19 @@ enum Command {
         /// (`B2_AI_KEY`). Without it, the service refuses to start.
         #[arg(long)]
         no_key: bool,
-        /// Requests worked on at once; the others get 503 (busy).
+        /// Requests worked on at once; the others wait their turn in the queue.
         #[arg(long, default_value_t = 2)]
         max_parallel: usize,
+        /// Requests that wait their turn, first come first served; beyond, 503 (busy).
+        /// 0: 503 at once.
+        #[arg(long, default_value_t = 8)]
+        queue: usize,
+        /// Longest wait of a request in the queue, in seconds; then 503 (busy), also when
+        /// the turn is expected later. Keep it under the wait of the B2 nodes (their
+        /// `timeout_s`) minus the duration of one request: a node that waits 30 s, with
+        /// requests of about 8 s: 20.
+        #[arg(long, default_value_t = 20)]
+        queue_wait_s: u64,
     },
     /// Transport T3: the analysis node of B2, through `b2 mcp --allow-send`, until stopped.
     Agent {
@@ -165,9 +175,18 @@ enum Command {
         /// The data folder of the B2 node (default: the one of `b2`).
         #[arg(long, value_name = "DIR")]
         b2_dir: Option<PathBuf>,
-        /// Requests worked on at once; the others get `busy`.
+        /// Requests worked on at once; the others wait their turn in the queue.
         #[arg(long, default_value_t = 2)]
         max_parallel: usize,
+        /// Requests that wait their turn, one per B2 node at most, first come first
+        /// served; beyond, `busy`. 0: `busy` at once.
+        #[arg(long, default_value_t = 8)]
+        queue: usize,
+        /// Longest wait of a request in the queue, in seconds; then `busy`, also when the
+        /// turn is expected later. Keep it under the wait of the B2 nodes (their
+        /// `timeout_s`) minus the duration of one request.
+        #[arg(long, default_value_t = 20)]
+        queue_wait_s: u64,
         /// Keeps the requests, answers and received files in the B2 node (trials only).
         #[arg(long)]
         keep_messages: bool,
@@ -354,6 +373,8 @@ fn capabilities(
         .filter_map(|(on, f)| on.then_some(f))
         .collect(),
         remote,
+        // Only T2 reads a request in parts: `serve` sets it.
+        multipart: false,
     }
 }
 
@@ -489,9 +510,13 @@ fn run() -> Result<ExitCode> {
             listen,
             no_key,
             max_parallel,
+            queue,
+            queue_wait_s,
         } => {
             let (cascade, models, remote) = cascade(&cli.model)?;
-            let caps = capabilities(&cascade, models, remote, &cli.model.languages);
+            let mut caps = capabilities(&cascade, models, remote, &cli.model.languages);
+            // T2 reads a file sent as bytes (`multipart/form-data`).
+            caps.multipart = true;
             let tools = match cli.model.model_url {
                 Some(_) => Some(text_tools(&cli.model)?),
                 None => None,
@@ -517,7 +542,8 @@ fn run() -> Result<ExitCode> {
                 listener.describe(),
                 if key.is_some() { "" } else { "no " }
             );
-            let service = serve::Service::new(cascade, caps, tools, key, max_parallel);
+            let service = serve::Service::new(cascade, caps, tools, key, max_parallel)
+                .with_queue(queue, std::time::Duration::from_secs(queue_wait_s));
             listener.serve(std::sync::Arc::new(service))?;
             Ok(ExitCode::SUCCESS)
         }
@@ -527,6 +553,8 @@ fn run() -> Result<ExitCode> {
             b2,
             b2_dir,
             max_parallel,
+            queue,
+            queue_wait_s,
             keep_messages,
         } => {
             let clients = if any_client {
@@ -546,7 +574,8 @@ fn run() -> Result<ExitCode> {
             };
             // The clients are on other machines: no path of this one.
             let service =
-                serve::Service::new(cascade.without_paths(), caps, tools, None, max_parallel);
+                serve::Service::new(cascade.without_paths(), caps, tools, None, max_parallel)
+                    .with_queue(queue, std::time::Duration::from_secs(queue_wait_s));
             let mut args = vec!["mcp".to_string(), "--allow-send".to_string()];
             if let Some(dir) = b2_dir {
                 args.push("-d".into());

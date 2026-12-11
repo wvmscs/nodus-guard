@@ -14,6 +14,7 @@
 //!
 //! The cascade reads the content and keeps nothing of it.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::time::Instant;
 
@@ -38,14 +39,30 @@ pub struct Part<'a> {
     pub data: &'a [u8],
     /// The file's media type (`image/jpeg`…); empty for a text part.
     pub mime: &'a str,
+    /// The same file in standard base64, when the request gave it so (`source: data`)
+    /// and it was checked: a model server that reads base64 gets it as it is.
+    pub base64: Option<&'a str>,
 }
 
 /// Largest file read, in bytes (the largest file of B2).
 pub const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
 
-/// Reads the file of a request into memory, never anywhere else.
-fn read_file(media: &MediaRef, paths: bool) -> Result<Vec<u8>, String> {
-    let data = match &media.source {
+/// The file of a request, in memory only: its bytes (borrowed from the request when it
+/// came as bytes), and its base64 when it came so.
+struct File<'r> {
+    data: Cow<'r, [u8]>,
+    base64: Option<&'r str>,
+}
+
+/// Reads the file of a request into memory, never anywhere else. `parts`: the parts of a
+/// `multipart/form-data` request (name, bytes), for [`Source::Part`].
+fn read_file<'r>(
+    media: &'r MediaRef,
+    paths: bool,
+    parts: &[(&str, &'r [u8])],
+) -> Result<File<'r>, String> {
+    let mut base64 = None;
+    let data: Cow<'r, [u8]> = match &media.source {
         Source::Path(_) if !paths => return Err("file: no path from this client".into()),
         Source::Path(path) => {
             let size = std::fs::metadata(path)
@@ -54,7 +71,7 @@ fn read_file(media: &MediaRef, paths: bool) -> Result<Vec<u8>, String> {
             if size > MAX_FILE_BYTES {
                 return Err(format!("file: {size} bytes, more than {MAX_FILE_BYTES}"));
             }
-            std::fs::read(path).map_err(|e| format!("file: {e}"))?
+            Cow::Owned(std::fs::read(path).map_err(|e| format!("file: {e}"))?)
         }
         Source::Data(b64) => {
             use base64::Engine;
@@ -62,9 +79,23 @@ fn read_file(media: &MediaRef, paths: bool) -> Result<Vec<u8>, String> {
             if b64.len() as u64 / 4 * 3 > MAX_FILE_BYTES + 2 {
                 return Err(format!("file: more than {MAX_FILE_BYTES} bytes"));
             }
-            base64::engine::general_purpose::STANDARD
+            // Standard base64 with padding, nothing else: what decodes here is given
+            // to a model as it is.
+            let data = base64::engine::general_purpose::STANDARD
                 .decode(b64)
-                .map_err(|_| "file: bad base64".to_string())?
+                .map_err(|_| "file: bad base64".to_string())?;
+            base64 = Some(b64.as_str());
+            Cow::Owned(data)
+        }
+        Source::Part(name) => {
+            let Some((_, bytes)) = parts.iter().find(|(n, _)| n == name) else {
+                return Err("file: no part of this name".into());
+            };
+            // The bytes came as they are: their size must be the one announced.
+            if bytes.len() as u64 != media.size {
+                return Err("file: size differs".into());
+            }
+            Cow::Borrowed(*bytes)
         }
         Source::Blossom(_) => return Err("file: Blossom is not read yet".into()),
         Source::B2File(_) => return Err("file: a B2 file is read by the analysis node".into()),
@@ -86,7 +117,7 @@ fn read_file(media: &MediaRef, paths: bool) -> Result<Vec<u8>, String> {
             return Err("file: SHA-256 differs".into());
         }
     }
-    Ok(data)
+    Ok(File { data, base64 })
 }
 
 /// One detector of the cascade.
@@ -177,6 +208,12 @@ impl Cascade {
     /// Screens a request (already validated): its text, and its file when there is one.
     /// The file is read into memory only when a detector checks its kind.
     pub fn screen(&self, req: &ScreenRequest) -> ScreenAnswer {
+        self.screen_parts(req, &[])
+    }
+
+    /// [`Cascade::screen`] for a `multipart/form-data` request: `parts` holds the parts
+    /// other than the request (name, bytes), read by [`Source::Part`].
+    pub fn screen_parts(&self, req: &ScreenRequest, parts: &[(&str, &[u8])]) -> ScreenAnswer {
         let start = Instant::now();
         let mut found: BTreeMap<Category, Finding> = BTreeMap::new();
         let mut names: Vec<&str> = Vec::new();
@@ -187,6 +224,7 @@ impl Cascade {
             context: &req.context,
             data: &[],
             mime: "",
+            base64: None,
         };
         let text_checked = self.run(&text, &req.categories, &mut found, &mut names);
 
@@ -194,14 +232,15 @@ impl Cascade {
         let file_checked: Option<Vec<Category>> = req.media.as_ref().map(|m| {
             match media_of(&m.mime) {
                 Some(kind) if kind != Media::Text && !self.categories(kind).is_empty() => {
-                    match read_file(m, self.paths) {
-                        Ok(data) => {
+                    match read_file(m, self.paths, parts) {
+                        Ok(file) => {
                             let part = Part {
                                 media: kind,
                                 text: &req.text,
                                 context: &[],
-                                data: &data,
+                                data: &file.data,
                                 mime: &m.mime,
+                                base64: file.base64,
                             };
                             self.run(&part, &req.categories, &mut found, &mut names)
                         }
@@ -472,6 +511,24 @@ mod tests {
         let mut r = with_file(Source::Data("bnU=".into()));
         r.media.as_mut().unwrap().mime = "audio/ogg".into();
         assert_eq!(c.screen(&r).unchecked.len(), 2);
+    }
+
+    #[test]
+    fn a_file_sent_as_bytes() {
+        let c = Cascade::new(vec![Box::new(PersonalRules), Box::new(Eye)]);
+        let r = with_file(Source::Part("file".into()));
+        let a = c.screen_parts(&r, &[("file", b"nu")]);
+        assert!(a.unchecked.is_empty(), "{:?}", a.unchecked);
+        assert_eq!(a.findings[0].category, Category::Nudity);
+        // No part of that name, or another size: nothing checked on the file.
+        assert_eq!(c.screen_parts(&r, &[("other", b"nu")]).unchecked.len(), 2);
+        assert_eq!(c.screen(&r).unchecked.len(), 2);
+        assert_eq!(c.screen_parts(&r, &[("file", b"nu!")]).unchecked.len(), 2);
+        // The SHA-256 is checked on the bytes received.
+        let mut r = r;
+        r.media.as_mut().unwrap().sha256 =
+            "4d4e6c1d0f8a5ae09e75c3cfe3d0c2ad1ff4c6aa0f7d3c2e9a7d18df2f0b7f43".into();
+        assert_eq!(c.screen_parts(&r, &[("file", b"nu")]).unchecked.len(), 2);
     }
 
     #[test]

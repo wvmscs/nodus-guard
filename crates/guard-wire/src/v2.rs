@@ -72,7 +72,19 @@ pub struct Capabilities {
     /// operator). The app then warns the admin.
     #[serde(default)]
     pub remote: bool,
+    /// True when the service reads a file sent as bytes: a `multipart/form-data` request
+    /// (T2) with the part [`PART_REQUEST`] first, then the part that
+    /// [`Source::Part`] names (B2 PR 278). Else the node sends the file in base64.
+    #[serde(default)]
+    pub multipart: bool,
 }
+
+/// The name of the part that holds the JSON of a `multipart/form-data` request (T2).
+pub const PART_REQUEST: &str = "request";
+
+/// The name of the part that holds the bytes of the file in a `multipart/form-data`
+/// request (T2), as a B2 node sends it.
+pub const PART_FILE: &str = "file";
 
 /// Where the service reads a file.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -87,6 +99,9 @@ pub enum Source {
     /// A file the node sent to the analysis node just before, as an ordinary B2 file
     /// (T3): its name, as the analysis node receives it (B2 PR 263).
     B2File(String),
+    /// The bytes of the file, in the part of this name of a `multipart/form-data`
+    /// request (T2, B2 PR 278): no base64.
+    Part(String),
 }
 
 /// A file on Blossom, encrypted like any B2 file.

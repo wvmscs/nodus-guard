@@ -34,9 +34,19 @@ running all the time (transport T2, HTTP); `agent` is the same service behind a 
 - `serve`: the requests of HTTP clients (B2 nodes) on the listening point `--listen`
   (`unix:/path`, or address and port), with the key of `B2_AI_KEY` when it is set. On a
   point other machines can reach, the service does not start without a key, unless
-  `--no-key`. At most `--max-parallel` requests at work (2): the body of a `POST` is read
-  only when its place is free, else 503 at once. 64 connections, 30 s to send a request,
-  heads up to 16 KiB, bodies up to 22.3 MiB (a file of 16 MiB in base64).
+  `--no-key`. At most `--max-parallel` requests at work (2); the others wait their turn,
+  first come first served, in a queue of `--queue` places (8), `--queue-wait-s` at most
+  (20); a full queue, a turn expected after that wait, or a longer wait: 503 `busy` with `retry_after_s` = (requests
+  waiting + at work) / `--max-parallel` × the mean duration of a request answered 200 (moving
+  mean, from the end of the reading of the body; 5 s before the first one), 1 s at least. The key is checked before the queue. The body of a `POST` is
+  read only when its place is free; an answer given before the body is read (503, 401)
+  is followed by 5 s at most of reading and dropping the rest of the body, so that the
+  client gets it. T2 does not know the B2 node of a connection: no
+  limit of places per node. 64 connections, 30 s to send a request, heads up to 16 KiB,
+  bodies up to 22.3 MiB (a file of 16 MiB in base64). `POST /v2/screen` in
+  `multipart/form-data` (B2 PR 278): the part `request` first, then the parts of files
+  (8 parts at most). A body that does not follow the format, or whose first part is not
+  `request`: 400 `request`.
 - `agent`: the events of its B2 node, read through `b2 mcp --allow-send` (`--b2`, the
   program, default `b2`; `--b2-dir`, the node's data folder, default the one of `b2`;
   `b2_events`, 60 s waits, 100 events at a time): private messages starting with `b2-ai/2` from the
@@ -45,12 +55,14 @@ running all the time (transport T2, HTTP); `agent` is the same service behind a 
   30 s by their request). Requests up to 64 KiB (numbered parts and pieces alike; a longer one is dropped),
   parts and file names kept 10 minutes at most (checked at each event and at least once
   a minute); at most
-  `--max-parallel` at work and 16 read at once, the others answered `busy`.
+  `--max-parallel` at work, the others in the queue of `--queue` places (one per B2
+  node) for `--queue-wait-s` at most, and 16 read at once; beyond, `busy`.
 - The file of a content (image): with `screen`, the path given by the node (`file`,
-  `mime`). With `serve`: the file itself in base64 (`source: data`), or its path only
+  `mime`). With `serve`: the file itself, as bytes in a part (`source: part`) or in
+  base64 (`source: data`), or its path only
   when the listening point is local (Unix socket, loopback); Blossom and B2 files are
   not read (their categories stay unchecked). When the node gives the file's SHA-256, a
-  file that differs is not checked. It is read only when a vision model is set and its media type is `image/…`,
+  file that differs is not checked; the size of a part must be the `size` announced. It is read only when a vision model is set and its media type is `image/…`,
   at most 16 MiB, into memory; sound and video are not read. An image of a type not in
   `--image-types` is read too, then dropped without a call to the model.
 
@@ -62,10 +74,13 @@ the file or the requesting node. An image is read into memory, sent with the req
 dropped when the process ends. The findings go to standard output, a failure's reason
 (never the content) to standard error, and the process ends. `schema <dir>` writes the
 JSON schemas only when asked. `serve` keeps in memory only counts and durations per
-operation and status (for `/metrics`), until it stops; each request is dropped once
+operation and status (for `/metrics`) and the mean duration of a request (for
+`retry_after_s`), until it stops, and a ticket per request in the queue while it waits; each request is dropped once
 answered. With a Unix socket, the socket file stays at its path and is replaced at the
 next start. `agent` keeps in memory the parts of unfinished requests and the names of
-received files, 10 minutes at most, and the last event number, until it stops. Once a
+received files, 10 minutes at most, and the last event number, until it stops. A
+request in the queue keeps its B2 node's fingerprint in memory while it waits
+(`--queue-wait-s` at most), never in the journal. Once a
 request is answered, it erases the request's and the answer's messages from the B2 node
 (`b2_delete_messages`; `--keep-messages` keeps them, for trials); it erases too the
 `b2-ai/2` messages of a node not listed, of an unknown type, and the parts dropped after
@@ -76,7 +91,9 @@ request is answered, it erases the request's and the answer's messages from the 
 
 `serve`: `GET /metrics` (OpenMetrics, behind the key): `nodus_guard_requests_total` per
 operation and HTTP status, `nodus_guard_request_seconds_total` per operation,
-`nodus_guard_working` (requests at work). The journal (standard error) has one line per
+`nodus_guard_working` (requests at work), `nodus_guard_waiting` (requests in the
+queue). The durations (`nodus_guard_request_seconds_total`, journal) include the wait in
+the queue. The journal (standard error) has one line per
 request, refused ones included: operation (`other` when unknown), status, duration; and
 for a 500, the reason of the model's failure. Never a content, a key or a client address.
 
@@ -134,20 +151,26 @@ cascade step, load, memory, cloud calls and cost; never a content), see
 ## Recommendations and estimates
 
 - `serve`: prefer a Unix socket on the node's computer; on the network, a long random
-  `B2_AI_KEY` (never `--no-key` outside a trial). Memory (computed): a few MB, plus about
-  4 times each file at work (at most `--max-parallel` at once, so about 140 MiB for two
-  files of 16 MiB), plus 16 KiB per open connection (64 at most); one thread per
-  connection. Network: each request brings its body (a few KB for a text, up to
-  22.3 MiB with a file in base64) and gets a few KB back. A setting changes at the next start;
+  `B2_AI_KEY` (never `--no-key` outside a trial). Memory (measured, see below): about
+  5 MiB idle; with files of 16 MiB at work, about 40 MiB per file sent as bytes
+  (`multipart`) and about 80 MiB per file in base64 (`data`); at most `--max-parallel`
+  files at once, as the body of a request in the queue is not read yet; plus 16 KiB per
+  open connection (64 at most); one thread per connection. Network: each request brings
+  its body (a few KB for a text, up to 16 MiB with a file as bytes, 22.3 MiB in base64)
+  and gets a few KB back. A setting changes at the next start;
   restarting takes about a second, the models stay loaded in Ollama.
 - `agent`: run it on the machine of the models, with a B2 node of its own. List each
   client node (`--client`); `--any-client` lets any B2 node use the models. Memory
   (computed): a few MB, plus 64 KiB per unfinished request and about 4 times each file
-  at work (a file received in a private B2 conversation is 1 MiB at most: NodusRetis
-  `docs/mcp/interface.md` §8.5). Network: B2 messages of 255 bytes at most,
+  read: a request waiting in the queue holds its file too, so up to 16 files at once
+  (a file received in a private B2 conversation is 1 MiB at most: NodusRetis
+  `docs/mcp/interface.md` §8.5; so about 64 MiB at most, computed). Network: B2 messages of 255 bytes at most,
   about 1 per 200 bytes of request or answer, and the file through B2. Processor: one
   call of `b2_events` per minute when idle.
 - Keep `--model-timeout-s` under the node's `timeout_s`; a timeout means "not analysed".
+- Keep `--queue-wait-s` under the node's wait minus the duration of one request (for
+  example 20 s with images of about 6 s and a node that waits 30 s); else a request
+  served late is worked on for a node that has stopped waiting.
 - Run the model on the same machine; `--remote` sends the content away.
 - Disk: the program itself, a few MB; nothing grows.
 - Network: none without a model; with a local model, one HTTP call to the loopback per
@@ -175,5 +198,18 @@ cascade step, load, memory, cloud calls and cost; never a content), see
   change the model. The text
   call and the image call run one after the other, each within `--model-timeout-s`: set
   the node's `timeout_s` to at least twice `--model-timeout-s` (60 s with the default).
-- Memory with an image (computed): about 4 times the file's size at the peak (the file,
-  its base64 copy, the request body), so up to about 70 MiB for a file of 16 MiB.
+- Memory with an image, `serve` (measured 2026-12-11 in a Linux cloud session, release
+  build, `--max-parallel 2`, peak resident memory `VmHWM` of `/proc/<pid>/status`,
+  random files of 16 MiB of type `image/png`, a fake OpenAI-compatible server that reads
+  the request and answers after 1 s, so the requests overlap; no real model):
+
+  | Requests at once | Before (base64, main f6264f7) | Base64 (`data`) | Bytes (`multipart`) |
+  | --- | --- | --- | --- |
+  | 1 | 149 MiB | 85 MiB | 42 MiB |
+  | 2 | 293 MiB | 165 MiB | 80 MiB |
+
+  With bytes: the body (16 MiB), the decoded copy is not made, and the base64 of the
+  model request (21.3 MiB). With base64: the body, the request read (21.3 MiB each), the
+  decoded file for the SHA-256 (16 MiB) and the model request. Three files as bytes at
+  once: the three were answered, the third after its turn in the queue, with the same
+  peak (80 MiB).

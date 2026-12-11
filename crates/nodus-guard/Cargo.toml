@@ -22,4 +22,5 @@ clap = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 httparse = { workspace = true }
+memchr = { workspace = true }
 getrandom = { workspace = true }

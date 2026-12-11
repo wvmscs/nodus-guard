@@ -25,13 +25,19 @@ not yet). How to try it: [`docs/TRY.md`](../../docs/TRY.md).
   JSON on a Unix socket or an address and port. `GET /v2/capabilities`, `POST
   /v2/screen`, `/v2/language`, `/v2/translate`, `/v2/correct`, `GET /metrics`
   (OpenMetrics). Access key in `B2_AI_KEY` (`Authorization: Bearer`), required on a
-  network address unless `--no-key`. Errors: 400 `version`, 401 `key`, 413 `too_large`,
-  503 `busy` with `retry_after_s` (above `--max-parallel` requests at work), 404
-  `unsupported`. A file by path only from this machine (socket, loopback).
+  network address unless `--no-key`. `POST /v2/screen` also takes `multipart/form-data`
+  (B2 PR 278): the part `request` (JSON) first, then the bytes of the file in the part
+  its source `{"part": …}` names; the capabilities say `"multipart": true`. Above
+  `--max-parallel` requests at work, a request waits its turn (`--queue` places, first
+  come first served, `--queue-wait-s` at most). Errors: 400 `version`, 401 `key`, 413
+  `too_large`, 503 `busy` with `retry_after_s` (queue full, or wait too long; computed
+  from the queue and the mean duration of a request), 404 `unsupported`. A file by path
+  only from this machine (socket, loopback).
 - `nodus-guard agent --client <fingerprint>…`: transport T3 (B2 PR 263), the analysis
   node. It drives a B2 node through `b2 mcp --allow-send` (`--b2`, `--b2-dir`), reads
   the private messages `b2-ai/2 {…}` of the listed nodes (`--client`, or
-  `--any-client`), puts numbered parts back together, takes the file a request names
+  `--any-client`), puts numbered parts back together, queues the requests as `serve`
+  does (one place per B2 node), takes the file a request names
   (`b2_file`), answers through the same service as T2, in parts of at most 255 bytes,
   then erases the request, the answer and the received file from the node (unless
   `--keep-messages`; the file needs B2 0.33 or later).
