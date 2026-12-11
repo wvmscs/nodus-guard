@@ -20,7 +20,8 @@ agent` on it). Files: `deploy/b2-update/`, `deploy/agent/`. Criteria:
   restart after an update).
 - `%h/.config/nodus-guard/agent.env`, from `deploy/agent/agent.env`: `B2` and
   `NODUS_GUARD` (the programs), `B2_DIR` (the data folder of the node), `B2_RUN_ARGS`
-  (arguments of `b2 run`), `NODUS_GUARD_ARGS` (the options of `nodus-guard agent`).
+  (arguments of `b2 run`), `B2_PIN` (the PIN of the node, when it has one; a secret: the
+  file stays readable by its user only), `NODUS_GUARD_ARGS` (the options of `nodus-guard agent`).
   systemd cuts the last two at each space and reads no quotes: a value is written without
   spaces.
 - The service files name only the two settings files and `/bin/sh`, `/usr/bin/env`.
