@@ -106,7 +106,7 @@ cascade step, load, memory, cloud calls and cost; never a content), see
 - Try it with a B2 node: [`docs/TRY.md`](../TRY.md) (§5 for `serve`, §6 for `agent`); self-hosted runner:
   [`docs/RUNNER.md`](../RUNNER.md).
 - `agent` runs until stopped, or until `b2 mcp` stops (an error: let systemd restart
-  it). User service on Linux, with its B2 node and the update of b2:
+  it). User services on Linux, with its B2 node and the update of b2:
   [`docs/AGENT-SERVICE.md`](../AGENT-SERVICE.md) (`deploy/agent/`). To check it works: from a listed node, set the analysis node in the screening
   settings; the app shows its capabilities.
 - `serve` runs until stopped (Ctrl-C, or `SIGTERM` from systemd). To check it works:
