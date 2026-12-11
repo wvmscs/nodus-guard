@@ -23,7 +23,20 @@ entries = ["crates/nodus-guard/src/main.rs"]
 [[tool]]
 name = "nodus-guard-capture"
 sheet = "guard-capture.md"
-entries = ["crates/guard-capture/src/main.rs"]
+entries = [
+    "crates/guard-capture/src/main.rs",
+    "deploy/lab/nodus-guard-capture.service",
+    "deploy/lab/nodus-guard-survey.service",
+]
+
+[[tool]]
+name = "nodus-guard-agent.service"
+sheet = "agent-service.md"
+entries = [
+    "deploy/agent/nodus-guard-agent.service",
+    "deploy/agent/b2-update.sh",
+    "deploy/agent/agent.env",
+]
 
 [[tool]]
 name = "xtask"

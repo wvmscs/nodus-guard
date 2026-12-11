@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: 2026 William VITAL, FR (wvmscs)
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# The analysis node of B2 (transport T3): `nodus-guard agent` and its B2 node, the user
+# service `nodusretis` written by `b2 service install`. Before each start, b2-update.sh
+# installs the b2 of B2_SOURCE when it differs from the installed one.
+# Settings: %h/.config/nodus-guard/agent.env (example: agent.env next to this file).
+# Install: docs/AGENT-SERVICE.md.
+[Unit]
+Description=nodus-guard: analysis node of B2 (T3)
+Wants=nodusretis.service network-online.target
+After=nodusretis.service network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=%h/.config/nodus-guard/agent.env
+# "-": a failed update does not stop the service; the journal says why.
+ExecStartPre=-/bin/sh %h/nodus-guard/deploy/agent/b2-update.sh
+ExecStart=%h/.cargo/bin/nodus-guard agent --b2 %h/.local/bin/b2 --b2-dir ${B2_DIR} $NODUS_GUARD_ARGS
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=default.target

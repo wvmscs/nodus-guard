@@ -18,6 +18,7 @@ discover = [
     "xtask/src/main.rs",
     "probe/src/main.rs",
     "scripts/*",
+    "deploy/*/*",
 ]
 
 # A file with one of these directories in its path is throwaway, never checked.
