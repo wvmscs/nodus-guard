@@ -25,7 +25,8 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
-use guard_engine::llm::{LlmConfig, PolicyLlm, DEFAULT_POLICY, IMAGE_POLICY};
+use guard_engine::framing::Framing;
+use guard_engine::llm::{request_fields, LlmConfig, PolicyLlm, DEFAULT_POLICY, IMAGE_POLICY};
 use guard_engine::text::{Prompts, TextTools};
 use guard_engine::{Cascade, Detector, PersonalRules};
 use guard_wire::v2::{self, Capabilities, Function, Media, Model, ScreenRequest};
@@ -77,9 +78,29 @@ struct ModelArgs {
     /// of the repository). Changing the file needs no new build.
     #[arg(long, global = true, value_name = "FILE")]
     policy: Option<PathBuf>,
-    /// Asks a reasoning model to answer without thinking first (faster).
+    /// Asks a reasoning model to answer without thinking first (faster). The request
+    /// then carries the fields of `--no-think-fields`.
     #[arg(long, global = true)]
     no_think: bool,
+    /// Fields added to every request to the model server, as a JSON object. The default
+    /// asks for a fixed answer and a JSON object. Remove a field the server refuses: the
+    /// server's documentation says which fields it takes.
+    #[arg(long, global = true, value_name = "JSON", default_value = guard_engine::llm::DEFAULT_REQUEST_FIELDS)]
+    request_fields: String,
+    /// Fields added with `--no-think`, as a JSON object. The default holds the switch of
+    /// Ollama (`think`), of OpenAI (`reasoning_effort`) and of llama-server and vLLM
+    /// (`chat_template_kwargs`). Keep only your server's switch when it refuses the
+    /// others.
+    #[arg(long, global = true, value_name = "JSON", default_value = guard_engine::llm::DEFAULT_NO_THINK_FIELDS)]
+    no_think_fields: String,
+    /// The texts around each content given to the model (default: the ones built in,
+    /// `policy/framing.txt`). Changing the file needs no new build.
+    #[arg(long, global = true, value_name = "FILE")]
+    framing: Option<PathBuf>,
+    /// Longest text taken by `language`, `translate` and `correct`, in characters. A
+    /// longer text is refused. Set it from what the model handles well.
+    #[arg(long, global = true, default_value_t = guard_engine::text::MAX_TEXT_CHARS)]
+    max_text_chars: usize,
     /// Allows a server outside this machine: the content then leaves it.
     #[arg(long, global = true)]
     remote: bool,
@@ -92,14 +113,11 @@ struct ModelArgs {
     /// The prompt of `correct` (default: `policy/correct.txt`).
     #[arg(long, global = true, value_name = "FILE")]
     correct_prompt: Option<PathBuf>,
-    /// The languages listed in the capabilities: those tried with the model (ISO 639-1
-    /// codes). The functions take other languages too, less surely.
-    #[arg(
-        long,
-        global = true,
-        value_delimiter = ',',
-        default_value = "fr,en,de,es,it,pt,ar"
-    )]
+    /// The languages listed in the capabilities, as ISO 639-1 codes separated by commas
+    /// (`fr,en`): list only those you tried with your model. None by default: the
+    /// service does not know which languages a model reads well. The functions take
+    /// other languages too, less surely.
+    #[arg(long, global = true, value_delimiter = ',')]
     languages: Vec<String>,
 }
 
@@ -167,6 +185,21 @@ fn read(file: &Option<PathBuf>, default: &str) -> Result<String> {
     }
 }
 
+/// The framing file of the operator, or the one built in.
+fn framing(args: &ModelArgs) -> Result<Framing> {
+    let text = read(&args.framing, guard_engine::framing::DEFAULT_FRAMING)?;
+    Framing::parse(&text).map_err(|e| anyhow::anyhow!("--framing: {e}"))
+}
+
+/// The request fields of the settings.
+fn fields(args: &ModelArgs) -> Result<(serde_json::Value, serde_json::Value)> {
+    let every = request_fields(&args.request_fields)
+        .map_err(|e| anyhow::anyhow!("--request-fields: {e}"))?;
+    let no_think = request_fields(&args.no_think_fields)
+        .map_err(|e| anyhow::anyhow!("--no-think-fields: {e}"))?;
+    Ok((every, no_think))
+}
+
 /// How to reach the model server, when one is set; and whether it is on another machine.
 fn server(args: &ModelArgs) -> Result<Option<(String, Option<String>, bool)>> {
     let Some(url) = &args.model_url else {
@@ -190,12 +223,16 @@ fn text_tools(args: &ModelArgs) -> Result<TextTools> {
     let (Some((url, api_key, _)), Some(model)) = (server(args)?, &args.model) else {
         anyhow::bail!("these functions need a text model: --model-url and --model");
     };
+    let (request_fields, no_think_fields) = fields(args)?;
     let llm = PolicyLlm::new(LlmConfig {
         url,
         model: model.clone(),
         api_key,
         timeout: Duration::from_secs(args.model_timeout_s),
         think: !args.no_think,
+        request_fields,
+        no_think_fields,
+        framing: framing(args)?,
         policy: String::new(),
         media: Media::Text,
     });
@@ -205,7 +242,7 @@ fn text_tools(args: &ModelArgs) -> Result<TextTools> {
         translate: read(&args.translate_prompt, &d.translate)?,
         correct: read(&args.correct_prompt, &d.correct)?,
     };
-    Ok(TextTools::new(llm, prompts))
+    Ok(TextTools::new(llm, prompts).with_max_text_chars(args.max_text_chars))
 }
 
 /// The cascade the settings ask for, and whether content leaves the machine.
@@ -214,12 +251,17 @@ fn cascade(args: &ModelArgs) -> Result<(Cascade, Vec<Model>, bool)> {
     let (Some((url, api_key, remote)), Some(model)) = (server(args)?, &args.model) else {
         return Ok((Cascade::new(detectors), Vec::new(), false));
     };
+    let (request_fields, no_think_fields) = fields(args)?;
+    let framing = framing(args)?;
     let config = |model: &String, media: Media, policy: String| LlmConfig {
         url: url.clone(),
         model: model.clone(),
         api_key: api_key.clone(),
         timeout: Duration::from_secs(args.model_timeout_s),
         think: !args.no_think,
+        request_fields: request_fields.clone(),
+        no_think_fields: no_think_fields.clone(),
+        framing: framing.clone(),
         policy,
         media,
     };
@@ -558,7 +600,29 @@ mod tests {
             translate_prompt: None,
             correct_prompt: None,
             languages: vec!["fr".into()],
+            request_fields: guard_engine::llm::DEFAULT_REQUEST_FIELDS.into(),
+            no_think_fields: guard_engine::llm::DEFAULT_NO_THINK_FIELDS.into(),
+            framing: None,
+            max_text_chars: 8000,
         }
+    }
+
+    #[test]
+    fn the_operator_sets_the_request_fields() {
+        let mut a = args("http://127.0.0.1:11434/v1", false);
+        a.request_fields = r#"{"temperature": 0.2}"#.into();
+        let (every, _) = fields(&a).unwrap();
+        assert_eq!(every, serde_json::json!({"temperature": 0.2}));
+        a.request_fields = "[1]".into();
+        assert!(fields(&a).is_err());
+        a.request_fields = "{".into();
+        assert!(fields(&a).is_err());
+    }
+
+    #[test]
+    fn no_language_is_announced_unless_the_operator_lists_it() {
+        let cli = Cli::try_parse_from(["nodus-guard", "capabilities"]).unwrap();
+        assert!(cli.model.languages.is_empty());
     }
 
     #[test]

@@ -129,12 +129,16 @@ B2 0.33 or later).
 | `--model` | Name of the model on that server. |
 | `--api-key-env` | Name of the environment variable that holds the server's access key, if it needs one. |
 | `--model-timeout-s` | Longest wait for the model (default 25 s). With images, keep the node's `timeout_s` at twice this or more. |
-| `--no-think` | Asks a reasoning model (Qwen 3.5…) to answer without thinking first. On the lab machine, Qwen 3.5 answers in about 1 s instead of 8 to 53 s, with the same answers. |
+| `--no-think` | Asks a reasoning model (Qwen 3.5…) to answer without thinking first. On the lab machine, Qwen 3.5 answers in about 1 s instead of 8 to 53 s, with the same answers. The request then carries the fields of `--no-think-fields`. |
+| `--no-think-fields` | The fields that turn thinking off, as a JSON object. Default: `{"think": false, "reasoning_effort": "none", "chat_template_kwargs": {"enable_thinking": false}}`, the switches of Ollama, OpenAI, and llama-server or vLLM. If your server refuses a field it does not know, keep only its own switch, for example `--no-think-fields '{"think": false}'` for Ollama. |
+| `--request-fields` | Fields added to every request to the model, as a JSON object. Default: `{"temperature": 0, "response_format": {"type": "json_object"}}` (always the same answer, as a JSON object). If your server refuses a field, remove it, for example `--request-fields '{"temperature": 0}'`. |
 | `--policy` | A file with the written policy given to the model (default: `policy/text.txt` of the repository, built in). Edit a copy and give it here: no new build. |
 | `--vision-model` | A vision model on the same server, for images (`gemma4`). Without it, images stay hidden. |
 | `--image-policy` | The written policy for images (default: `policy/image.txt`). |
 | `--language-prompt`, `--translate-prompt`, `--correct-prompt` | Prompts of `language`, `translate`, `correct` (default: `policy/language.txt`, `translate.txt`, `correct.txt`). |
-| `--languages` | Languages listed in the capabilities (default: `fr,en,de,es,it,pt,ar`, tried on the lab machine). Other languages work too, less surely. |
+| `--framing` | The texts put around each content given to the model, such as « Message to screen: » (default: `policy/framing.txt`, built in). The file explains its sections. Edit a copy and give it here: no new build. |
+| `--max-text-chars` | Longest text taken by `language`, `translate` and `correct`, in characters (default 8000). A longer text is refused. Set it from what your model handles well. |
+| `--languages` | Languages listed in the capabilities, separated by commas. None by default: the service does not know which languages your model reads well. List only those you tried with your model. With Qwen 3.5, `fr,en,de,es,it,pt,ar` were tried on the lab machine. Other languages work too, less surely. |
 | `--remote` | Needed when the server is not on this machine: the content then leaves it, and the capabilities say `"remote": true`. |
 
 Without `--model-url` and `--model`, only personal data is checked (without a model).

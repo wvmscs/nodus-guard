@@ -20,12 +20,15 @@ running all the time (transport T2, HTTP); `agent` is the same service behind a 
 - The settings, on the command line, set by the operator in the node's setting:
   `--model-url` and `--model` (the text model, behind an OpenAI-compatible server),
   `--api-key-env`, `--model-timeout-s` (25), `--policy` (the written policy, default
-  `policy/text.txt` built in), `--no-think`, `--remote` (allows a server outside this
+  `policy/text.txt` built in), `--no-think` with `--no-think-fields` (the fields that turn
+  thinking off), `--request-fields` (fields added to every request), `--framing` (the
+  texts around a content, default `policy/framing.txt` built in), `--max-text-chars`
+  (8000), `--remote` (allows a server outside this
   machine), `--vision-model` (a vision model on the same server, for images) and
   `--image-policy` (default `policy/image.txt` built in; without `--vision-model` it is
   ignored), `--language-prompt`, `--translate-prompt`, `--correct-prompt` (defaults
   `policy/language.txt`, `translate.txt`, `correct.txt` built in) and `--languages` (the
-  languages listed in the capabilities, default `fr,en,de,es,it,pt,ar`).
+  languages listed in the capabilities; none by default).
 - `serve`: the requests of HTTP clients (B2 nodes) on the listening point `--listen`
   (`unix:/path`, or address and port), with the key of `B2_AI_KEY` when it is set. On a
   point other machines can reach, the service does not start without a key, unless

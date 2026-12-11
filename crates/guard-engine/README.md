@@ -24,13 +24,17 @@ The screening cascade of nodus-guard.
   `extreme` (`explicit`). The earlier messages go to the model only for `harassment`. An
   answer that misses a category, or a server that fails: its categories stay unchecked.
   No proxy from the environment: the address is the operator's setting. The policy is
-  the text file `policy/text.txt` (built in; the operator may give another file).
+  the text file `policy/text.txt` (built in; the operator may give another file). The
+  request fields are the operator's (`request_fields`, `no_think_fields`; defaults
+  `DEFAULT_REQUEST_FIELDS`, `DEFAULT_NO_THINK_FIELDS`): the code adds no field of its own.
+- `framing::Framing`: the texts around a content given to the model (`policy/framing.txt`
+  built in, or the operator's file), with `{text}` and `{caption}`.
 - `text::TextTools`: language, translation and correction (§5.7) with the same text
   model (`PolicyLlm::chat`). Prompts: `policy/language.txt`, `translate.txt`,
   `correct.txt`. Language codes are ISO 639-1 (a region such as `pt-BR` is dropped). The
   doubts of a correction are placed in the corrected text, in characters; a passage the
   model did not copy exactly covers the whole text, so the doubt is still shown. Texts
-  of 8,000 characters at most. Without `from`, the language is asked first (a separate call); a translation into the language of the text makes no further call.
+  of 8,000 characters at most by default (`TextTools::with_max_text_chars`). Without `from`, the language is asked first (a separate call); a translation into the language of the text makes no further call.
 - `media_of`: the kind of part a media type is.
 
 A file is read into memory (path or base64, 16 MiB at most) only when a detector checks

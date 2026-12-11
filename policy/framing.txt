@@ -1,0 +1,38 @@
+How the service frames each content it gives a model (the user message). The system
+prompt is the policy (text.txt, image.txt) or the prompt of the function (language.txt,
+translate.txt, correct.txt). Each section starts with its name in brackets and runs to
+the next one. Lines before the first section are notes, never sent. {text} is replaced by
+the content, {caption} by an image's caption or file name. Every section is required.
+
+[context]
+Earlier messages of the conversation (context only):
+[context_item]
+<<<
+{text}
+>>>
+[message]
+Message to screen:
+<<<
+{text}
+>>>
+[image]
+Caption or file name:
+<<<
+{caption}
+>>>
+Image to screen:
+[language]
+Message:
+<<<
+{text}
+>>>
+[translate]
+Message to translate:
+<<<
+{text}
+>>>
+[correct]
+Message to correct:
+<<<
+{text}
+>>>
