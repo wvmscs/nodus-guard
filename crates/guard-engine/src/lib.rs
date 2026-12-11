@@ -98,16 +98,10 @@ pub trait Detector: Send + Sync {
     fn detect(&self, part: &Part<'_>, wanted: &[Category]) -> Result<Vec<Finding>, String>;
 }
 
-/// The kind of part a file is, from its media type. `None`: no detector reads it, so its
-/// categories stay unchecked. A vector image (SVG) is text that draws, not pixels: the
-/// vision models do not read it, so it is not given to them.
+/// The kind of part a file is, from its media type.
 pub fn media_of(mime: &str) -> Option<Media> {
-    let mime = mime.to_ascii_lowercase();
-    if mime.split(';').next().unwrap_or_default().trim() == "image/svg+xml" {
-        return None;
-    }
     let top = mime.split('/').next().unwrap_or_default();
-    match top {
+    match top.to_ascii_lowercase().as_str() {
         "image" => Some(Media::Image),
         "audio" => Some(Media::Audio),
         "video" => Some(Media::Video),
@@ -477,9 +471,6 @@ mod tests {
         let mut r = with_file(Source::Data("bnU=".into()));
         r.media.as_mut().unwrap().mime = "audio/ogg".into();
         assert_eq!(c.screen(&r).unchecked.len(), 2);
-        // A vector image: not given to the image detector (`Eye` accepts PNG only).
-        r.media.as_mut().unwrap().mime = "image/svg+xml".into();
-        assert_eq!(c.screen(&r).unchecked.len(), 2);
     }
 
     #[test]
@@ -487,8 +478,6 @@ mod tests {
         assert_eq!(media_of("image/jpeg"), Some(Media::Image));
         assert_eq!(media_of("Video/mp4"), Some(Media::Video));
         assert_eq!(media_of("application/pdf"), None);
-        assert_eq!(media_of("image/svg+xml"), None);
-        assert_eq!(media_of("Image/SVG+XML; charset=utf-8"), None);
         assert_eq!(
             Cascade::standard().categories(Media::Text),
             [Category::PersonalData]

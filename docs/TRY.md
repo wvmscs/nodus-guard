@@ -133,6 +133,7 @@ B2 0.33 or later).
 | `--policy` | A file with the written policy given to the model (default: `policy/text.txt` of the repository, built in). Edit a copy and give it here: no new build. |
 | `--vision-model` | A vision model on the same server, for images (`gemma4`). Without it, images stay hidden. |
 | `--image-policy` | The written policy for images (default: `policy/image.txt`). |
+| `--image-types` | The image types given to the vision model, separated by commas (`image/jpeg,image/png`). An image of another type is not sent: it stays hidden as « not checked ». Default: every image. Set it from what your vision model reads. |
 | `--language-prompt`, `--translate-prompt`, `--correct-prompt` | Prompts of `language`, `translate`, `correct` (default: `policy/language.txt`, `translate.txt`, `correct.txt`). |
 | `--languages` | Languages listed in the capabilities (default: `fr,en,de,es,it,pt,ar`, tried on the lab machine). Other languages work too, less surely. |
 | `--remote` | Needed when the server is not on this machine: the content then leaves it, and the capabilities say `"remote": true`. |

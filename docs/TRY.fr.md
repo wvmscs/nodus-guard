@@ -135,6 +135,7 @@ ou plus récent).
 | `--policy` | Un fichier avec la consigne écrite donnée au modèle (par défaut : `policy/text.txt` du dépôt, intégré au programme). Modifiez une copie et donnez-la ici : pas de nouvelle compilation. |
 | `--vision-model` | Modèle de vision sur le même serveur, pour les images (`gemma4`). Sans lui, les images restent cachées. |
 | `--image-policy` | Consigne écrite pour les images (par défaut : `policy/image.txt`). |
+| `--image-types` | Types d'images donnés au modèle de vision, séparés par des virgules (`image/jpeg,image/png`). Une image d'un autre type n'est pas envoyée : elle reste cachée, « non vérifiée ». Par défaut : toutes les images. Réglez-le selon ce que lit votre modèle de vision. |
 | `--language-prompt`, `--translate-prompt`, `--correct-prompt` | Consignes de `language`, `translate`, `correct` (par défaut : `policy/language.txt`, `translate.txt`, `correct.txt`). |
 | `--languages` | Langues annoncées dans les capacités (par défaut : `fr,en,de,es,it,pt,ar`, essayées sur la machine du labo). Les autres langues marchent aussi, moins sûrement. |
 | `--remote` | Obligatoire quand le serveur n'est pas sur cette machine : le contenu en sort alors, et les capacités disent `"remote": true`. |

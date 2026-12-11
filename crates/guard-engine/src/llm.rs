@@ -48,6 +48,8 @@ pub struct LlmConfig {
 pub struct PolicyLlm {
     config: LlmConfig,
     agent: ureq::Agent,
+    /// The file types the model reads (`image/jpeg`…); empty: every file of its kind.
+    types: Vec<String>,
 }
 
 impl PolicyLlm {
@@ -58,7 +60,26 @@ impl PolicyLlm {
             .proxy(None)
             .build()
             .into();
-        PolicyLlm { config, agent }
+        PolicyLlm {
+            config,
+            agent,
+            types: Vec::new(),
+        }
+    }
+
+    /// Gives the model only the files of these types (the operator's setting). A file of
+    /// another type is not sent: its categories stay unchecked.
+    pub fn only_types(mut self, types: Vec<String>) -> PolicyLlm {
+        self.types = types
+            .iter()
+            .map(|t| t.trim().to_ascii_lowercase())
+            .collect();
+        self
+    }
+
+    fn reads(&self, mime: &str) -> bool {
+        let mime = mime.split(';').next().unwrap_or_default().trim();
+        self.types.is_empty() || self.types.iter().any(|t| t.eq_ignore_ascii_case(mime))
     }
 
     /// The model's name on its server.
@@ -123,6 +144,9 @@ impl Detector for PolicyLlm {
     }
 
     fn detect(&self, part: &Part<'_>, wanted: &[Category]) -> Result<Vec<Finding>, String> {
+        if part.media != Media::Text && !self.reads(part.mime) {
+            return Err("file type not given to this model (setting)".into());
+        }
         let user = if part.media == Media::Text {
             json!(content(part, wanted))
         } else {
@@ -416,6 +440,27 @@ mod tests {
             .unwrap()
             .contains("images"));
         assert!(policy(IMAGE_POLICY, &ALL).is_ok());
+    }
+
+    #[test]
+    fn only_the_file_types_of_the_setting() {
+        // A closed port: a call would fail with another error.
+        let mut c = llm("http://127.0.0.1:9/v1".into()).config;
+        c.media = Media::Image;
+        c.policy = IMAGE_POLICY.into();
+        let vision = PolicyLlm::new(c).only_types(vec!["Image/JPEG".into(), "image/png".into()]);
+        let mut part = Part {
+            media: Media::Image,
+            text: "dessin.svg",
+            context: &[],
+            data: b"<svg/>",
+            mime: "image/svg+xml",
+        };
+        let e = vision.detect(&part, &[Category::Nudity]).unwrap_err();
+        assert!(e.contains("setting"), "{e}");
+        part.mime = "image/jpeg";
+        let e = vision.detect(&part, &[Category::Nudity]).unwrap_err();
+        assert!(!e.contains("setting"), "{e}");
     }
 
     #[test]

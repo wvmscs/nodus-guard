@@ -23,7 +23,9 @@ running all the time (transport T2, HTTP); `agent` is the same service behind a 
   `policy/text.txt` built in), `--no-think`, `--remote` (allows a server outside this
   machine), `--vision-model` (a vision model on the same server, for images) and
   `--image-policy` (default `policy/image.txt` built in; without `--vision-model` it is
-  ignored), `--language-prompt`, `--translate-prompt`, `--correct-prompt` (defaults
+  ignored), `--image-types` (the image types given to the vision model, separated by
+  commas; default: every image; an image of another type is not sent and stays
+  unchecked), `--language-prompt`, `--translate-prompt`, `--correct-prompt` (defaults
   `policy/language.txt`, `translate.txt`, `correct.txt` built in) and `--languages` (the
   languages listed in the capabilities, default `fr,en,de,es,it,pt,ar`).
 - `serve`: the requests of HTTP clients (B2 nodes) on the listening point `--listen`
@@ -46,7 +48,8 @@ running all the time (transport T2, HTTP); `agent` is the same service behind a 
   when the listening point is local (Unix socket, loopback); Blossom and B2 files are
   not read (their categories stay unchecked). When the node gives the file's SHA-256, a
   file that differs is not checked. It is read only when a vision model is set and its media type is `image/…`,
-  at most 16 MiB, into memory; sound and video are not read.
+  at most 16 MiB, into memory; sound and video are not read. An image of a type not in
+  `--image-types` is read too, then dropped without a call to the model.
 
 ## Data kept
 
@@ -87,7 +90,8 @@ analysed, the content stays hidden) and the duration. `language`, `translate` an
 badly, wrong version, text empty or longer than 8,000 characters; the reason on standard
 error) or 1 (wrong settings, such as no `--model-url`/`--model`, or a request over
 256 KiB). `nodus-guard capabilities` says
-what is checked. Planned at milestone J4: OTLP export and more measures (durations per
+what is checked; it does not list the types of `--image-types`. An image dropped by that
+setting shows only as `unchecked` in the answer, with no journal line and no counter. Planned at milestone J4: OTLP export and more measures (durations per
 cascade step, load, memory, cloud calls and cost; never a content), see
 [`docs/ARCHITECTURE.md`](../ARCHITECTURE.md).
 
@@ -143,7 +147,7 @@ cascade step, load, memory, cloud calls and cost; never a content), see
 - Run the model on the same machine; `--remote` sends the content away.
 - Disk: the program itself, a few MB; nothing grows.
 - Network: none without a model; with a local model, one HTTP call to the loopback per
-  content, a few KB; with an image, one more call carrying the caption and the image in
+  content, a few KB; with an image of a type given to the vision model, one more call carrying the caption and the image in
   base64 (its size plus a third).
 - Processor and memory: the program, some MB and some milliseconds per content (rules
   only); the model server carries the load: a model like Qwen 3.5 needs several GB of
@@ -161,7 +165,9 @@ cascade step, load, memory, cloud calls and cost; never a content), see
   the whole answer, so a translation or a correction takes about as long as writing the
   text (on the lab machine with Qwen 3.5: see the measures of the model trial, workflow `Model
   trial`); allow a longer `--model-timeout-s` for long texts.
-- Images: use `--vision-model gemma4` (the best of six models tried on the lab machine). The text
+- Images: use `--vision-model gemma4` (the best of six models tried on the lab machine).
+  Set `--image-types` to the types your vision model reads, and check it again when you
+  change the model. The text
   call and the image call run one after the other, each within `--model-timeout-s`: set
   the node's `timeout_s` to at least twice `--model-timeout-s` (60 s with the default).
 - Memory with an image (computed): about 4 times the file's size at the peak (the file,
