@@ -75,7 +75,7 @@ impl Framing {
             let (_, lines) = found.swap_remove(i);
             Ok(lines.join("\n").trim_matches('\n').to_owned())
         };
-        Ok(Framing {
+        let f = Framing {
             context: get("context")?,
             context_item: get("context_item")?,
             message: get("message")?,
@@ -83,8 +83,38 @@ impl Framing {
             language: get("language")?,
             translate: get("translate")?,
             correct: get("correct")?,
-        })
+        };
+        // Without its place holder, a section would send no content: the model could then
+        // answer « nothing found » for a content it never saw.
+        for (name, text, holder) in [
+            ("context_item", &f.context_item, "{text}"),
+            ("message", &f.message, "{text}"),
+            ("image", &f.image, "{caption}"),
+            ("language", &f.language, "{text}"),
+            ("translate", &f.translate, "{text}"),
+            ("correct", &f.correct, "{text}"),
+        ] {
+            if !text.contains(holder) {
+                return Err(format!("section [{name}] has no {holder}"));
+            }
+        }
+        Ok(f)
     }
+}
+
+/// The lines just before and just after the line of `{text}` in `template` (such as
+/// `<<<` and `>>>`): a model may copy them around its answer, and they are taken off.
+pub fn marks(template: &str) -> (Option<&str>, Option<&str>) {
+    let lines: Vec<&str> = template.lines().collect();
+    let Some(i) = lines.iter().position(|l| l.trim() == "{text}") else {
+        return (None, None);
+    };
+    let before = i
+        .checked_sub(1)
+        .map(|j| lines[j].trim())
+        .filter(|l| !l.is_empty());
+    let after = lines.get(i + 1).map(|l| l.trim()).filter(|l| !l.is_empty());
+    (before, after)
 }
 
 /// `template` with `{name}` replaced by `value`.
@@ -112,6 +142,25 @@ mod tests {
             "Caption or file name:\n<<<\na.png\n>>>\nImage to screen:"
         );
         assert_eq!(fill(&f.language, "text", "x"), "Message:\n<<<\nx\n>>>");
+    }
+
+    #[test]
+    fn a_section_without_its_place_holder_is_an_error() {
+        let no_text = DEFAULT_FRAMING.replacen("Message to screen:\n<<<\n{text}", "Message:", 1);
+        let e = Framing::parse(&no_text).unwrap_err();
+        assert!(e.contains("[message]") && e.contains("{text}"), "{e}");
+        let no_caption = DEFAULT_FRAMING.replace("{caption}", "x");
+        assert!(Framing::parse(&no_caption)
+            .unwrap_err()
+            .contains("{caption}"));
+    }
+
+    #[test]
+    fn the_marks_around_the_text_are_found() {
+        let f = Framing::default();
+        assert_eq!(marks(&f.correct), (Some("<<<"), Some(">>>")));
+        assert_eq!(marks("A {text}"), (None, None));
+        assert_eq!(marks("[[\n{text}\n]]"), (Some("[["), Some("]]")));
     }
 
     #[test]

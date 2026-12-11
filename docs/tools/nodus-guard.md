@@ -87,9 +87,10 @@ documentation). No `/metrics` yet.
 Version 1 (T1) exposes no metrics: the node sees the exit status (0: findings, 2: not
 analysed, the content stays hidden) and the duration. `language`, `translate` and
 `correct` exit with 0 (answer on standard output), 2 (no answer: model failed or answered
-badly, wrong version, text empty or longer than 8,000 characters; the reason on standard
-error) or 1 (wrong settings, such as no `--model-url`/`--model`, or a request over
-256 KiB). `nodus-guard capabilities` says
+badly, wrong version, text empty or longer than `--max-text-chars` (8,000 by default);
+the reason on standard error) or 1 (wrong settings, such as no `--model-url`/`--model`, or
+a request over 256 KiB, or over 6 bytes a character of `--max-text-chars` plus 64 KiB when
+that is larger). `nodus-guard capabilities` says
 what is checked. Planned at milestone J4: OTLP export and more measures (durations per
 cascade step, load, memory, cloud calls and cost; never a content), see
 [`docs/ARCHITECTURE.md`](../ARCHITECTURE.md).
@@ -156,7 +157,8 @@ cascade step, load, memory, cloud calls and cost; never a content), see
   loads); text and image models together need both in GPU memory.
 - Language, translation, correction: one call to the text model each; a translation
   without `from` makes two (the language first, as small models often give the target
-  as the source), none when the text is already in the target language, texts of 8,000 characters at most.
+  as the source), none when the text is already in the target language, texts of `--max-text-chars`
+  characters at most (8,000 by default).
   Network (computed): the prompt (about 1 KB) plus the text, and back an answer about as
   long as the text: up to about 25 KB each way for 8,000 Latin characters, about 50 KB
   in Arabic or Cyrillic (2 bytes a character). Memory (computed): the request is read

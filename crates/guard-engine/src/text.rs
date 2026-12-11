@@ -123,7 +123,7 @@ impl TextTools {
             .replace("{to}", &to)
             .replace("{from}", &hint);
         let v = self.ask(&prompt, &self.llm.framing().translate, &r.text)?;
-        let text = read_text(&v, "text")?;
+        let text = read_text(&v, "text", &self.llm.framing().translate)?;
         let from = match from {
             Some(f) => f,
             None => read_code(&v, "from")?,
@@ -147,7 +147,7 @@ impl TextTools {
         };
         let prompt = self.prompts.correct.replace("{lang}", &hint);
         let v = self.ask(&prompt, &self.llm.framing().correct, &r.text)?;
-        let text = read_text(&v, "text")?;
+        let text = read_text(&v, "text", &self.llm.framing().correct)?;
         let doubts = match v.get("doubts") {
             None | Some(Value::Null) => Vec::new(),
             Some(Value::Array(list)) => list
@@ -196,17 +196,21 @@ fn read_code(v: &Value, field: &str) -> Result<String, String> {
         .ok_or_else(|| format!("model: no language code in {field}"))
 }
 
-/// A text of the answer. Some small models copy the marks around the message
-/// (`<<<`, `>>>`): they are taken off.
-fn read_text(v: &Value, field: &str) -> Result<String, String> {
+/// A text of the answer. Some small models copy the marks around the message (the lines
+/// around `{text}` in `framing`, `<<<` and `>>>` by default): they are taken off.
+fn read_text(v: &Value, field: &str, framing: &str) -> Result<String, String> {
     let t = v
         .get(field)
         .and_then(Value::as_str)
         .ok_or_else(|| format!("model: no {field}"))?;
     let t = t.trim();
-    let t = match t.strip_prefix("<<<").and_then(|t| t.strip_suffix(">>>")) {
-        Some(inner) => inner.trim(),
-        None => t,
+    let t = match crate::framing::marks(framing) {
+        (Some(open), Some(close)) => match t.strip_prefix(open).and_then(|t| t.strip_suffix(close))
+        {
+            Some(inner) => inner.trim(),
+            None => t,
+        },
+        _ => t,
     };
     if t.is_empty() {
         return Err(format!("model: no {field}"));
@@ -452,6 +456,9 @@ mod tests {
         assert!(t.language(&lang("  ")).unwrap_err().contains("empty"));
         let long = "a".repeat(MAX_TEXT_CHARS + 1);
         assert!(t.correct(&correct(&long)).unwrap_err().contains("8000"));
+        let short = tools("http://127.0.0.1:1/v1".into()).with_max_text_chars(10);
+        let e = short.correct(&correct("onze lettres")).unwrap_err();
+        assert!(e.contains("more than 10"), "{e}");
     }
 
     #[test]

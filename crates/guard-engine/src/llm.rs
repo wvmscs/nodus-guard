@@ -67,8 +67,14 @@ pub const DEFAULT_NO_THINK_FIELDS: &str = r#"{"think": false, "reasoning_effort"
 /// A JSON object of request fields, from a setting.
 pub fn request_fields(text: &str) -> Result<Value, String> {
     let v: Value = serde_json::from_str(text).map_err(|e| format!("request fields: {e}"))?;
-    if !v.is_object() {
+    let Some(fields) = v.as_object() else {
         return Err("request fields: not a JSON object".into());
+    };
+    // The model and the messages are the service's: a setting cannot replace them.
+    for own in ["model", "messages"] {
+        if fields.contains_key(own) {
+            return Err(format!("request fields: `{own}` is set by the service"));
+        }
     }
     Ok(v)
 }

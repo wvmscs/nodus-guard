@@ -425,18 +425,20 @@ fn stdin() -> Result<Vec<u8>> {
     Ok(input)
 }
 
-/// The largest request of language, translation or correction: 8,000 characters, even
-/// written as JSON escapes (`\uXXXX`, 6 bytes each), fit with room to spare.
-const MAX_TEXT_REQUEST: u64 = 256 * 1024;
+/// The largest request of language, translation or correction, in bytes: `max_chars`
+/// characters even written as JSON escapes (`\uXXXX`, 6 bytes each), with 64 KiB for the
+/// rest of the request; 256 KiB at least.
+fn max_text_request(max_chars: usize) -> u64 {
+    (max_chars as u64 * 6 + 64 * 1024).max(256 * 1024)
+}
 
 /// A request of language, translation or correction; a larger one is refused unread.
-fn text_stdin() -> Result<Vec<u8>> {
+fn text_stdin(max_chars: usize) -> Result<Vec<u8>> {
+    let max = max_text_request(max_chars);
     let mut input = Vec::new();
-    std::io::stdin()
-        .take(MAX_TEXT_REQUEST + 1)
-        .read_to_end(&mut input)?;
-    if input.len() as u64 > MAX_TEXT_REQUEST {
-        anyhow::bail!("request: more than {MAX_TEXT_REQUEST} bytes");
+    std::io::stdin().take(max + 1).read_to_end(&mut input)?;
+    if input.len() as u64 > max {
+        anyhow::bail!("request: more than {max} bytes");
     }
     Ok(input)
 }
@@ -460,15 +462,21 @@ fn run() -> Result<ExitCode> {
         }
         Command::Language => {
             let t = text_tools(&cli.model)?;
-            answer(text_function(&text_stdin()?, |r| t.language(r)))
+            answer(text_function(&text_stdin(cli.model.max_text_chars)?, |r| {
+                t.language(r)
+            }))
         }
         Command::Translate => {
             let t = text_tools(&cli.model)?;
-            answer(text_function(&text_stdin()?, |r| t.translate(r)))
+            answer(text_function(&text_stdin(cli.model.max_text_chars)?, |r| {
+                t.translate(r)
+            }))
         }
         Command::Correct => {
             let t = text_tools(&cli.model)?;
-            answer(text_function(&text_stdin()?, |r| t.correct(r)))
+            answer(text_function(&text_stdin(cli.model.max_text_chars)?, |r| {
+                t.correct(r)
+            }))
         }
         Command::Serve {
             listen,
@@ -617,6 +625,14 @@ mod tests {
         assert!(fields(&a).is_err());
         a.request_fields = "{".into();
         assert!(fields(&a).is_err());
+        a.request_fields = r#"{"model": "other"}"#.into();
+        assert!(fields(&a).is_err(), "the model is the service's");
+    }
+
+    #[test]
+    fn a_text_request_may_hold_the_longest_text_set() {
+        assert_eq!(max_text_request(8000), 256 * 1024);
+        assert!(max_text_request(100_000) >= 100_000 * 6);
     }
 
     #[test]
