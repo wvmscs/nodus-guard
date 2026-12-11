@@ -7,19 +7,25 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 Version anglaise (référence) : [`AGENT-SERVICE.md`](AGENT-SERVICE.md).
 
-Deux services utilisateur systemd, dans `deploy/agent/`, font tourner le nœud d'analyse
-de B2 (transport T3), sans droits d'administrateur :
+Trois services utilisateur systemd font tourner le nœud d'analyse de B2 (transport T3)
+avec le b2 à jour, sans droits d'administrateur :
 
-- `nodus-guard-b2.service` lance le nœud B2 du nœud d'analyse : `b2 --data-dir
-  <B2_DIR> run`. Il est à part du service `nodusretis` du compte (le nœud écrit par
-  `b2 service install`) : le compte peut faire tourner les deux nœuds.
-- `nodus-guard-agent.service` lance `nodus-guard agent` sur ce nœud. Il démarre après le
-  nœud, et s'arrête et redémarre avec lui.
-- Avant chaque démarrage de `nodus-guard-b2.service`, `deploy/agent/b2-update.sh` compare
-  le b2 de `B2_SOURCE` à `~/.local/bin/b2`. S'ils diffèrent, il lance
+- `b2-update.service` (`deploy/b2-update/`) est le seul endroit qui met b2 à jour pour le
+  compte. Il compare le b2 de `B2_SOURCE` à `~/.local/bin/b2`. S'ils diffèrent, il lance
   `b2 service install` (NodusRetis `docs/SERVICE.md`) : le nouveau b2 est copié dans
-  `~/.local/bin/b2` et `nodusretis` redémarre avec le dossier qu'il utilise déjà. Puis le
-  nœud du nœud d'analyse démarre avec le nouveau b2.
+  `~/.local/bin/b2`, et le service `nodusretis` du compte redémarre avec lui, sur le
+  dossier qu'il utilise déjà. Ensuite il redémarre chaque service de `B2_RESTART` qui
+  tourne, pour que chacun utilise le nouveau b2. Il tourne au démarrage des services du
+  compte, et à la main après une nouvelle compilation de b2.
+- `nodus-guard-b2.service` (`deploy/agent/`) lance le nœud B2 du nœud d'analyse :
+  `~/.local/bin/b2 --data-dir <B2_DIR> run`. Il est à part de `nodusretis` : le compte
+  peut faire tourner les deux nœuds.
+- `nodus-guard-agent.service` (`deploy/agent/`) lance `nodus-guard agent` sur ce nœud. Il
+  démarre après le nœud, et s'arrête et redémarre avec lui.
+
+`systemctl --user` ne redémarre que les services de son propre compte. Installez
+`b2-update.service` dans le compte qui fait tourner les services de `B2_RESTART`, ou un
+dans chaque compte.
 
 ## Avant
 
@@ -32,19 +38,24 @@ de B2 (transport T3), sans droits d'administrateur :
 
 ## Installer
 
-1. Copiez l'exemple de réglages :
+1. Copiez les exemples de réglages :
 
    ```sh
-   mkdir -p ~/.config/nodus-guard
+   mkdir -p ~/.config/b2-update ~/.config/nodus-guard
+   cp ~/nodus-guard/deploy/b2-update/b2-update.env ~/.config/b2-update/b2-update.env
    cp ~/nodus-guard/deploy/agent/agent.env ~/.config/nodus-guard/agent.env
    ```
 
-2. Modifiez `~/.config/nodus-guard/agent.env` : `B2_SOURCE` (le b2 à installer),
-   `B2_DIR` (le dossier de données du nœud, chemin complet), `B2_RUN_ARGS` (les arguments
-   de `b2 run`, souvent vide), `NODUS_GUARD_ARGS` (les options de `nodus-guard agent`).
-3. Activez et démarrez les deux services :
+2. Modifiez `~/.config/b2-update/b2-update.env` : `B2_SOURCE` (le b2 à installer),
+   `B2_RESTART` (les services à redémarrer après une mise à jour, séparés par des
+   espaces).
+3. Modifiez `~/.config/nodus-guard/agent.env` : `B2_DIR` (le dossier de données du nœud,
+   chemin complet), `B2_RUN_ARGS` (les arguments de `b2 run`, souvent vide),
+   `NODUS_GUARD_ARGS` (les options de `nodus-guard agent`).
+4. Activez et démarrez les services :
 
    ```sh
+   systemctl --user enable --now ~/nodus-guard/deploy/b2-update/b2-update.service
    systemctl --user enable ~/nodus-guard/deploy/agent/nodus-guard-b2.service
    systemctl --user enable --now ~/nodus-guard/deploy/agent/nodus-guard-agent.service
    ```
@@ -53,12 +64,12 @@ de B2 (transport T3), sans droits d'administrateur :
 
 | Pour | Commande |
 | --- | --- |
-| Voir l'état | `systemctl --user status nodus-guard-b2 nodus-guard-agent` |
-| Lire le journal | `journalctl --user -u nodus-guard-b2 -u nodus-guard-agent -f` |
-| Installer un nouveau b2 | le mettre à `B2_SOURCE`, puis `systemctl --user restart nodus-guard-b2` |
+| Installer un nouveau b2 | le mettre à `B2_SOURCE`, puis `systemctl --user start b2-update` |
+| Voir l'état | `systemctl --user status b2-update nodus-guard-b2 nodus-guard-agent` |
+| Lire le journal | `journalctl --user -u b2-update -u nodus-guard-b2 -u nodus-guard-agent -f` |
 | Installer un nouveau nodus-guard | `cd ~/nodus-guard && git pull && cargo install --locked --path crates/nodus-guard`, puis `systemctl --user restart nodus-guard-agent` |
-| Arrêter les deux | `systemctl --user stop nodus-guard-b2` |
-| Retirer | `systemctl --user disable --now nodus-guard-agent nodus-guard-b2` |
+| Arrêter le nœud d'analyse | `systemctl --user stop nodus-guard-b2` |
+| Retirer | `systemctl --user disable --now nodus-guard-agent nodus-guard-b2 b2-update` |
 
 Après un changement de `agent.env` : `systemctl --user restart nodus-guard-b2`. Après un
 `git pull` qui change un fichier de service : `systemctl --user daemon-reload`, puis le
@@ -66,14 +77,14 @@ redémarrage.
 
 ## Fonctionnement
 
-- `nodus-guard agent` s'arrête quand `b2 mcp` s'arrête. systemd le relance après 30 s.
-- Le nœud suit la règle de relance de `b2 service install` : relancé après un plantage ou
-  un effacement de panique (code 75), jamais après un autre échec, par exemple un
-  `B2_PIN` faux.
-- Une mise à jour en échec n'arrête pas le nœud : il démarre avec le b2 déjà installé, et
-  le journal donne la raison (lignes `b2-update:`).
-- La mise à jour compare les deux fichiers octet par octet (`cmp`). Elle a lieu à chaque
-  démarrage de `nodus-guard-b2.service` seulement.
+- `b2-update` ne redémarre que les services de `B2_RESTART` qui tournent
+  (`try-restart`), sans les attendre. Si l'installation échoue, il ne redémarre rien et le
+  journal donne la raison (lignes `b2-update:`).
+- La mise à jour compare les deux fichiers octet par octet (`cmp`).
 - S'il n'y a pas encore de service `nodusretis`, `b2 service install` en écrit un pour le
   dossier par défaut de b2 (et le démarre si un nœud s'y trouve) : c'est ainsi que b2
   s'installe.
+- `nodus-guard agent` s'arrête quand `b2 mcp` s'arrête. systemd le relance après 30 s.
+- Le nœud du nœud d'analyse suit la règle de relance de `b2 service install` : relancé
+  après un plantage ou un effacement de panique (code 75), jamais après un autre échec,
+  par exemple un `B2_PIN` faux.

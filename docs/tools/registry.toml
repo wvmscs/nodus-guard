@@ -30,12 +30,14 @@ entries = [
 ]
 
 [[tool]]
-name = "nodus-guard-b2.service and nodus-guard-agent.service"
+name = "b2-update, nodus-guard-b2 and nodus-guard-agent services"
 sheet = "agent-service.md"
 entries = [
     "deploy/agent/nodus-guard-b2.service",
     "deploy/agent/nodus-guard-agent.service",
-    "deploy/agent/b2-update.sh",
+    "deploy/b2-update/b2-update.service",
+    "deploy/b2-update/b2-update.sh",
+    "deploy/b2-update/b2-update.env",
     "deploy/agent/agent.env",
 ]
 

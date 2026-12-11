@@ -2,11 +2,11 @@
 # SPDX-FileCopyrightText: 2026 William VITAL, FR (wvmscs)
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Runs `b2 service install` with the b2 of B2_SOURCE when it differs from the installed
-# b2 (~/.local/bin/b2). Run by nodus-guard-b2.service before each start. `b2 service
-# install` copies b2 and restarts the account's `nodusretis` service: it is given the
-# data folder that service already uses, so that service keeps its own node. Changes
-# nothing when B2_SOURCE is empty or when both files are the same.
+# The one place that updates b2 for this user account. When the b2 of B2_SOURCE differs
+# from the installed b2 (~/.local/bin/b2), it runs `b2 service install` (the account's
+# `nodusretis` service keeps its data folder and runs the new b2), then restarts the
+# user services listed in B2_RESTART, so that each one runs the new b2. Changes nothing
+# when B2_SOURCE is empty or when both files are the same.
 set -eu
 
 installed="$HOME/.local/bin/b2"
@@ -33,8 +33,15 @@ if [ -f "$unit" ]; then
         exit 1
     fi
     echo "b2-update: installing $B2_SOURCE (nodusretis keeps $folder)"
-    exec "$B2_SOURCE" --data-dir "$folder" service install
+    "$B2_SOURCE" --data-dir "$folder" service install
+else
+    # No `nodusretis` service yet: b2 installs it for its default folder.
+    echo "b2-update: installing $B2_SOURCE"
+    "$B2_SOURCE" service install
 fi
-# No `nodusretis` service yet: b2 installs it for its default folder.
-echo "b2-update: installing $B2_SOURCE"
-exec "$B2_SOURCE" service install
+for service in ${B2_RESTART:-}; do
+    echo "b2-update: restarting $service"
+    # --no-block: a service ordered after this one would wait for it.
+    systemctl --user --no-block try-restart "$service" ||
+        echo "b2-update: $service not restarted" >&2
+done

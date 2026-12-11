@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: 2026 William VITAL, FR (wvmscs)
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# The one place that updates b2 for this user account: at start of the account's
+# services, and by hand (`systemctl --user start b2-update`) after a new b2 build.
+# Settings: %h/.config/b2-update/b2-update.env (example: b2-update.env next to this
+# file). Install: docs/AGENT-SERVICE.md.
+[Unit]
+Description=b2: install a new b2 and restart the services that use it
+Before=nodus-guard-b2.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=%h/.config/b2-update/b2-update.env
+ExecStart=/bin/sh %h/nodus-guard/deploy/b2-update/b2-update.sh
+
+[Install]
+WantedBy=default.target

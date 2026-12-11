@@ -7,19 +7,25 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 French version: [`AGENT-SERVICE.fr.md`](AGENT-SERVICE.fr.md).
 
-Two systemd user services in `deploy/agent/` keep the analysis node of B2 (transport T3)
-running, with no administrator rights:
+Three systemd user services keep the analysis node of B2 (transport T3) running with the
+current b2, with no administrator rights:
 
-- `nodus-guard-b2.service` runs the B2 node of the analysis node: `b2 --data-dir
-  <B2_DIR> run`. It is apart from the account's `nodusretis` service (the node written by
-  `b2 service install`): the account can run both nodes.
-- `nodus-guard-agent.service` runs `nodus-guard agent` on that node. It starts after the
-  node, and stops and starts with it.
-- Before each start of `nodus-guard-b2.service`, `deploy/agent/b2-update.sh` compares the
-  b2 of `B2_SOURCE` with `~/.local/bin/b2`. When they differ, it runs
-  `b2 service install` (NodusRetis `docs/SERVICE.md`): this copies the new b2 to
-  `~/.local/bin/b2` and restarts `nodusretis` with the data folder it already uses. Then
-  the node of the analysis node starts with the new b2.
+- `b2-update.service` (`deploy/b2-update/`) is the one place that updates b2 for the user
+  account. It compares the b2 of `B2_SOURCE` with `~/.local/bin/b2`. When they differ, it
+  runs `b2 service install` (NodusRetis `docs/SERVICE.md`): the new b2 is copied to
+  `~/.local/bin/b2`, and the account's `nodusretis` service restarts with it, on the data
+  folder it already uses. Then it restarts each service listed in `B2_RESTART` that runs,
+  so that each one runs the new b2. It runs when the account's services start, and by
+  hand after a new b2 build.
+- `nodus-guard-b2.service` (`deploy/agent/`) runs the B2 node of the analysis node:
+  `~/.local/bin/b2 --data-dir <B2_DIR> run`. It is apart from `nodusretis`: the account
+  can run both nodes.
+- `nodus-guard-agent.service` (`deploy/agent/`) runs `nodus-guard agent` on that node. It
+  starts after the node, and stops and starts with it.
+
+`systemctl --user` restarts the services of its own user account only. Install
+`b2-update.service` in the account that runs the services of `B2_RESTART`, or one in each
+account.
 
 ## Before
 
@@ -32,19 +38,23 @@ running, with no administrator rights:
 
 ## Install
 
-1. Copy the settings example:
+1. Copy the settings examples:
 
    ```sh
-   mkdir -p ~/.config/nodus-guard
+   mkdir -p ~/.config/b2-update ~/.config/nodus-guard
+   cp ~/nodus-guard/deploy/b2-update/b2-update.env ~/.config/b2-update/b2-update.env
    cp ~/nodus-guard/deploy/agent/agent.env ~/.config/nodus-guard/agent.env
    ```
 
-2. Edit `~/.config/nodus-guard/agent.env`: `B2_SOURCE` (the b2 to install), `B2_DIR`
-   (the data folder of the node, full path), `B2_RUN_ARGS` (the arguments of `b2 run`,
-   often empty), `NODUS_GUARD_ARGS` (the options of `nodus-guard agent`).
-3. Enable and start both services:
+2. Edit `~/.config/b2-update/b2-update.env`: `B2_SOURCE` (the b2 to install),
+   `B2_RESTART` (the services to restart after an update, separated by spaces).
+3. Edit `~/.config/nodus-guard/agent.env`: `B2_DIR` (the data folder of the node, full
+   path), `B2_RUN_ARGS` (the arguments of `b2 run`, often empty), `NODUS_GUARD_ARGS`
+   (the options of `nodus-guard agent`).
+4. Enable and start the services:
 
    ```sh
+   systemctl --user enable --now ~/nodus-guard/deploy/b2-update/b2-update.service
    systemctl --user enable ~/nodus-guard/deploy/agent/nodus-guard-b2.service
    systemctl --user enable --now ~/nodus-guard/deploy/agent/nodus-guard-agent.service
    ```
@@ -53,12 +63,12 @@ running, with no administrator rights:
 
 | To | Command |
 | --- | --- |
-| See the state | `systemctl --user status nodus-guard-b2 nodus-guard-agent` |
-| Read the journal | `journalctl --user -u nodus-guard-b2 -u nodus-guard-agent -f` |
-| Install a new b2 | put it at `B2_SOURCE`, then `systemctl --user restart nodus-guard-b2` |
+| Install a new b2 | put it at `B2_SOURCE`, then `systemctl --user start b2-update` |
+| See the state | `systemctl --user status b2-update nodus-guard-b2 nodus-guard-agent` |
+| Read the journal | `journalctl --user -u b2-update -u nodus-guard-b2 -u nodus-guard-agent -f` |
 | Install a new nodus-guard | `cd ~/nodus-guard && git pull && cargo install --locked --path crates/nodus-guard`, then `systemctl --user restart nodus-guard-agent` |
-| Stop both | `systemctl --user stop nodus-guard-b2` |
-| Remove | `systemctl --user disable --now nodus-guard-agent nodus-guard-b2` |
+| Stop the analysis node | `systemctl --user stop nodus-guard-b2` |
+| Remove | `systemctl --user disable --now nodus-guard-agent nodus-guard-b2 b2-update` |
 
 After a change of `agent.env`: `systemctl --user restart nodus-guard-b2`. After a
 `git pull` that changes a service file: `systemctl --user daemon-reload`, then the
@@ -66,13 +76,13 @@ restart.
 
 ## How it behaves
 
-- `nodus-guard agent` stops when `b2 mcp` stops. systemd starts it again after 30 s.
-- The node follows the restart policy of `b2 service install`: started again after a
-  crash or a panic wipe (status 75), never after another failure such as a wrong
-  `B2_PIN`.
-- A failed update does not stop the node: it starts with the b2 already installed, and
-  the journal gives the reason (lines `b2-update:`).
-- The update compares the two files byte by byte (`cmp`). It runs at each start of
-  `nodus-guard-b2.service` only.
+- `b2-update` restarts only the services of `B2_RESTART` that run (`try-restart`), without
+  waiting for them. When the install fails, it restarts nothing and the journal gives the
+  reason (lines `b2-update:`).
+- The update compares the two files byte by byte (`cmp`).
 - With no `nodusretis` service yet, `b2 service install` writes one for b2's default data
   folder (and starts it when a node is there): that is how b2 installs itself.
+- `nodus-guard agent` stops when `b2 mcp` stops. systemd starts it again after 30 s.
+- The node of the analysis node follows the restart policy of `b2 service install`:
+  started again after a crash or a panic wipe (status 75), never after another failure
+  such as a wrong `B2_PIN`.

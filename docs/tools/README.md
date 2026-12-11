@@ -38,5 +38,5 @@ keeps, its metrics, its manual, how its data is managed, and estimates of its lo
 | Tool | Sheet |
 | --- | --- |
 | `nodus-guard` (the service) | [`nodus-guard.md`](nodus-guard.md) |
-| `nodus-guard-b2.service`, `nodus-guard-agent.service` (analysis node, Linux) | [`agent-service.md`](agent-service.md) |
+| `b2-update.service`, `nodus-guard-b2.service`, `nodus-guard-agent.service` (analysis node, Linux) | [`agent-service.md`](agent-service.md) |
 | `cargo xtask` | [`xtask.md`](xtask.md) |
