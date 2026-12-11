@@ -44,6 +44,7 @@ dans chaque compte.
    mkdir -p ~/.config/b2-update ~/.config/nodus-guard
    cp ~/nodus-guard/deploy/b2-update/b2-update.env ~/.config/b2-update/b2-update.env
    cp ~/nodus-guard/deploy/agent/agent.env ~/.config/nodus-guard/agent.env
+   chmod 600 ~/.config/nodus-guard/agent.env
    ```
 
 2. Modifiez `~/.config/b2-update/b2-update.env` : `B2_SOURCE` (le b2 à installer),
@@ -52,16 +53,19 @@ dans chaque compte.
    des espaces).
 3. Modifiez `~/.config/nodus-guard/agent.env` : `B2` et `NODUS_GUARD` (les programmes),
    `B2_DIR` (le dossier de données du nœud), `B2_RUN_ARGS` (les arguments de `b2 run`,
-   souvent vide), `NODUS_GUARD_ARGS` (les options de `nodus-guard agent` : `--client`
+   souvent vide), `B2_PIN` (le PIN du nœud, s'il en a un : sinon `b2 run` s'arrête avec
+   « No such device or address », car il ne peut pas le demander), `NODUS_GUARD_ARGS` (les options de `nodus-guard agent` : `--client`
    pour chaque nœud autorisé, `--languages`…). Chemins complets seulement. systemd coupe
    `B2_RUN_ARGS` et `NODUS_GUARD_ARGS` à chaque espace et ne lit pas les guillemets :
    écrivez une valeur sans espace, par exemple `--request-fields={"temperature":0}`.
-4. Activez et démarrez les services :
+4. Activez les services, puis démarrez-les (dans cet ordre : `b2-update` redémarre alors
+   un service qu'il connaît) :
 
    ```sh
-   systemctl --user enable --now ~/nodus-guard/deploy/b2-update/b2-update.service
    systemctl --user enable ~/nodus-guard/deploy/agent/nodus-guard-b2.service
-   systemctl --user enable --now ~/nodus-guard/deploy/agent/nodus-guard-agent.service
+   systemctl --user enable ~/nodus-guard/deploy/agent/nodus-guard-agent.service
+   systemctl --user enable ~/nodus-guard/deploy/b2-update/b2-update.service
+   systemctl --user start b2-update nodus-guard-agent
    ```
 
 ## Utiliser
