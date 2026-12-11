@@ -139,6 +139,11 @@
       },
       "type": "array"
     },
+    "multipart": {
+      "default": false,
+      "description": "True when the service reads a file sent as bytes: a `multipart/form-data` request\n(T2) with the part [`PART_REQUEST`] first, then the part that\n[`Source::Part`] names (B2 PR 278). Else the node sends the file in base64.",
+      "type": "boolean"
+    },
     "remote": {
       "default": false,
       "description": "True when content leaves the operator's machine (a cloud provider chosen by the\noperator). The app then warns the admin.",

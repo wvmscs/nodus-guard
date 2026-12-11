@@ -37,8 +37,11 @@ The screening cascade of nodus-guard.
   of 8,000 characters at most by default (`TextTools::with_max_text_chars`). Without `from`, the language is asked first (a separate call); a translation into the language of the text makes no further call.
 - `media_of`: the kind of part a media type is.
 
-A file is read into memory (path or base64, 16 MiB at most) only when a detector checks
-its kind. `PolicyLlm` with `media: Image` is a vision model (policy `policy/image.txt`):
+A file is read into memory (path, base64, or the bytes of a part given to
+`Cascade::screen_parts`, 16 MiB at most) only when a detector checks its kind; the size
+of a part and the SHA-256 are checked on the bytes. A model request is written once into
+the buffer sent: the image is encoded in base64 straight into it, or copied there as the
+request gave it (`source: data`, after the checks). `PolicyLlm` with `media: Image` is a vision model (policy `policy/image.txt`):
 it gets the caption and the image, only of the types the operator lists (`only_types`;
 empty: every image). Sound and video: no detector yet, unchecked.
 

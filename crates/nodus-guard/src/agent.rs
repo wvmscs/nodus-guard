@@ -405,7 +405,10 @@ impl Agent {
             self.fetch_file(from, &mut v);
         }
         let body = serde_json::to_vec(&v).unwrap_or_default();
-        let r = self.service.handle(method, path, None, &body);
+        // One place in the queue per B2 node.
+        let r = self
+            .service
+            .handle_from(Some(from), method, path, None, &body);
         let answer: Value = serde_json::from_str(&r.body).unwrap_or(Value::Null);
         let error = answer
             .get("error")
@@ -516,6 +519,7 @@ mod tests {
             languages: Vec::new(),
             functions: vec![Function::Screen],
             remote: false,
+            multipart: false,
         };
         let service = Service::new(
             Cascade::new(vec![Box::new(PersonalRules)]).without_paths(),

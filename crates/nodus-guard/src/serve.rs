@@ -7,16 +7,23 @@
 //! - `GET /v2/capabilities`, `POST /v2/screen`, `/v2/language`, `/v2/translate`,
 //!   `/v2/correct`; `GET /metrics` (OpenMetrics, counts and durations only).
 //! - The access key, when set (`B2_AI_KEY`), in `Authorization: Bearer <key>`; else 401.
-//! - 400 `{"error":"version"}` for another version; 413 `too_large`; 503 `busy` with
-//!   `retry_after_s` when the models are all at work; 404 `unsupported`.
+//! - 400 `{"error":"version"}` for another version; 413 `too_large`; 404 `unsupported`.
+//! - When `--max-parallel` requests are at work, a request waits its turn in a queue
+//!   (first come, first served; `--queue` places, at most `--queue-wait-s`). A full
+//!   queue, or a wait too long (expected or real), gets 503 `busy` with `retry_after_s`,
+//!   computed from the length of the queue and the mean duration of a request.
+//! - `POST /v2/screen` also takes `multipart/form-data` (B2 PR 278): the part `request`
+//!   (the JSON) first, then the part its `{"part": …}` source names (the bytes of the
+//!   file, no base64). The capabilities say `"multipart": true`.
 //! - One request per connection. Nothing of a content is written anywhere: the journal
 //!   (standard error) holds the operation, the status and the duration.
 
 use std::collections::BTreeMap;
+use std::collections::VecDeque;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, ToSocketAddrs};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context, Result};
@@ -42,8 +49,14 @@ const MAX_CONNECTIONS: usize = 64;
 /// How long a client may take to send its request or read the answer.
 const IO_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// What the client is told to wait when the service is busy.
-const RETRY_AFTER_S: u32 = 5;
+/// After an answer given before the body was read (503, 401…), how long the rest of the
+/// body is read and dropped, so that closing does not reset the connection before the
+/// client reads the answer (RFC 9112 §9.6).
+const DRAIN_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// What the client is told to wait when the service is busy, before any request was
+/// measured.
+const RETRY_AFTER_S: f64 = 5.0;
 
 /// An answer: status and JSON (or text) body.
 #[derive(Debug, PartialEq)]
@@ -81,8 +94,50 @@ pub struct Service {
     tools: Option<TextTools>,
     key: Option<String>,
     max_parallel: usize,
-    working: AtomicUsize,
+    queue: Mutex<Queue>,
+    turn: Condvar,
+    places: usize,
+    wait: Duration,
     metrics: Mutex<Metrics>,
+}
+
+/// The requests at work and those waiting their turn.
+#[derive(Default)]
+struct Queue {
+    working: usize,
+    /// Tickets of the waiting requests, in their order of arrival, with their client
+    /// (T3: the B2 node; T2 does not know the node).
+    waiting: VecDeque<(u64, Option<String>)>,
+    next: u64,
+    /// Mean duration of a request at work, in seconds (none measured yet: `None`).
+    mean_s: Option<f64>,
+}
+
+/// A place among the requests at work; freed when dropped, after a panic too.
+struct Place<'a> {
+    service: &'a Service,
+    /// When the work started.
+    taken: Instant,
+    /// Answered 200: its duration counts in the mean.
+    ok: bool,
+}
+
+impl Place<'_> {
+    /// The work starts now (T2: once the body is read).
+    fn start(&mut self) {
+        self.taken = Instant::now();
+    }
+
+    /// The request was answered with this status.
+    fn done(&mut self, status: u16) {
+        self.ok = status == 200;
+    }
+}
+
+impl Drop for Place<'_> {
+    fn drop(&mut self) {
+        self.service.release(self.ok.then_some(self.taken));
+    }
 }
 
 impl Service {
@@ -99,39 +154,136 @@ impl Service {
             tools,
             key,
             max_parallel: max_parallel.max(1),
-            working: AtomicUsize::new(0),
+            queue: Mutex::default(),
+            turn: Condvar::new(),
+            places: 0,
+            wait: Duration::ZERO,
             metrics: Mutex::default(),
         }
     }
 
-    /// One request whose body is already read (tests, and the analysis node of T3).
-    /// `auth` is the `Authorization` header. A `POST` waits for no model: when
-    /// `--max-parallel` requests are at work, the answer is 503 at once.
+    /// A queue of `places` requests, each waiting at most `wait` for its turn. Without
+    /// it (0 places), a request beyond `--max-parallel` gets 503 at once.
+    pub fn with_queue(mut self, places: usize, wait: Duration) -> Service {
+        self.places = places;
+        self.wait = wait;
+        self
+    }
+
+    /// One request whose body is already read, from no known client (tests).
+    /// `auth` is the `Authorization` header. A `POST` waits its turn when
+    /// `--max-parallel` requests are at work (see [`Service::with_queue`]).
+    #[cfg(test)]
     pub fn handle(&self, method: &str, path: &str, auth: Option<&str>, body: &[u8]) -> Response {
+        self.handle_from(None, method, path, auth, body)
+    }
+
+    /// One request whose body is already read (the analysis node of T3). `client`: its
+    /// B2 node, which has at most one place in the queue.
+    pub fn handle_from(
+        &self,
+        client: Option<&str>,
+        method: &str,
+        path: &str,
+        auth: Option<&str>,
+        body: &[u8],
+    ) -> Response {
         let start = Instant::now();
-        if method == "POST" && !self.reserve() {
-            let r = busy();
-            self.record(path, r.status, start);
-            return r;
-        }
-        let r = self.answer(method, path, auth, body, start);
+        let mut place = None;
         if method == "POST" {
-            self.release();
+            match self.reserve(client) {
+                Ok(p) => place = Some(p),
+                Err(r) => {
+                    self.record(path, r.status, start);
+                    return r;
+                }
+            }
+        }
+        let r = self.answer(method, path, auth, None, body, start);
+        if let Some(p) = place.as_mut() {
+            p.done(r.status);
         }
         r
     }
 
-    /// Takes a place among the `--max-parallel` requests at work.
-    fn reserve(&self) -> bool {
-        if self.working.fetch_add(1, Ordering::SeqCst) >= self.max_parallel {
-            self.working.fetch_sub(1, Ordering::SeqCst);
-            return false;
-        }
-        true
+    /// True when the request may be served: no access key set, or the right one.
+    fn allowed(&self, auth: Option<&str>) -> bool {
+        self.key.as_ref().is_none_or(|key| {
+            let given = auth.and_then(|a| a.strip_prefix("Bearer ")).unwrap_or("");
+            same(given.trim().as_bytes(), key.as_bytes())
+        })
     }
 
-    fn release(&self) {
-        self.working.fetch_sub(1, Ordering::SeqCst);
+    /// Takes a place among the `--max-parallel` requests at work, after the requests
+    /// that came before. Else 503 `busy`: queue full, a place of this client already in
+    /// it, a turn expected after `--queue-wait-s`, or a turn that did not come in time.
+    fn reserve(&self, client: Option<&str>) -> Result<Place<'_>, Response> {
+        let Ok(mut q) = self.queue.lock() else {
+            return Err(busy(RETRY_AFTER_S));
+        };
+        let place = || Place {
+            service: self,
+            taken: Instant::now(),
+            ok: false,
+        };
+        if q.waiting.is_empty() && q.working < self.max_parallel {
+            q.working += 1;
+            return Ok(place());
+        }
+        let mine = client.is_some_and(|c| q.waiting.iter().any(|(_, w)| w.as_deref() == Some(c)));
+        // The turn expected from the mean duration: after the wait, the work is lost.
+        let late = q.mean_s.is_some_and(|mean| {
+            let ahead = (q.waiting.len() + q.working + 1).saturating_sub(self.max_parallel);
+            ahead as f64 / self.max_parallel as f64 * mean > self.wait.as_secs_f64()
+        });
+        if q.waiting.len() >= self.places || mine || late {
+            return Err(busy(self.retry_after(&q)));
+        }
+        let ticket = q.next;
+        q.next += 1;
+        q.waiting.push_back((ticket, client.map(str::to_owned)));
+        let until = Instant::now() + self.wait;
+        loop {
+            if q.waiting.front().is_some_and(|(t, _)| *t == ticket) && q.working < self.max_parallel
+            {
+                q.waiting.pop_front();
+                q.working += 1;
+                // The next one may go too.
+                self.turn.notify_all();
+                return Ok(place());
+            }
+            let now = Instant::now();
+            if now >= until {
+                q.waiting.retain(|(t, _)| *t != ticket);
+                self.turn.notify_all();
+                return Err(busy(self.retry_after(&q)));
+            }
+            q = match self.turn.wait_timeout(q, until - now) {
+                Ok((q, _)) => q,
+                Err(_) => return Err(busy(RETRY_AFTER_S)),
+            };
+        }
+    }
+
+    /// Frees a place. `taken`: when the work of a request answered 200 started; its
+    /// duration updates the mean (`None`: any other request).
+    fn release(&self, taken: Option<Instant>) {
+        if let Ok(mut q) = self.queue.lock() {
+            q.working = q.working.saturating_sub(1);
+            if let Some(t) = taken {
+                let d = t.elapsed().as_secs_f64();
+                q.mean_s = Some(q.mean_s.map_or(d, |m| 0.8 * m + 0.2 * d));
+            }
+        }
+        self.turn.notify_all();
+    }
+
+    /// The wait to give a client: the requests waiting and at work, shared by the places
+    /// at work, times the mean duration of a request (at least 1 s).
+    fn retry_after(&self, q: &Queue) -> f64 {
+        let mean = q.mean_s.unwrap_or(RETRY_AFTER_S);
+        let ahead = (q.waiting.len() + q.working) as f64;
+        (ahead / self.max_parallel as f64 * mean).ceil().max(1.0)
     }
 
     /// A request whose place is taken (for a `POST`).
@@ -140,10 +292,11 @@ impl Service {
         method: &str,
         path: &str,
         auth: Option<&str>,
+        content_type: Option<&str>,
         body: &[u8],
         start: Instant,
     ) -> Response {
-        let response = self.route(method, path, auth, body);
+        let response = self.route(method, path, auth, content_type, body);
         self.record(path, response.status, start);
         response
     }
@@ -161,17 +314,21 @@ impl Service {
         );
     }
 
-    fn route(&self, method: &str, path: &str, auth: Option<&str>, body: &[u8]) -> Response {
-        if let Some(key) = &self.key {
-            let given = auth.and_then(|a| a.strip_prefix("Bearer ")).unwrap_or("");
-            if !same(given.trim().as_bytes(), key.as_bytes()) {
-                return Response::error(401, "key");
-            }
+    fn route(
+        &self,
+        method: &str,
+        path: &str,
+        auth: Option<&str>,
+        content_type: Option<&str>,
+        body: &[u8],
+    ) -> Response {
+        if !self.allowed(auth) {
+            return Response::error(401, "key");
         }
         match (method, path) {
             ("GET", "/v2/capabilities") => Response::json(200, &self.capabilities),
             ("GET", "/metrics") => self.metrics(),
-            ("POST", "/v2/screen") => self.screen(body),
+            ("POST", "/v2/screen") => self.screen(content_type, body),
             ("POST", "/v2/language") => self.text(body, "ai.language", |t, r| t.language(r)),
             ("POST", "/v2/translate") => self.text(body, "ai.translate", |t, r| t.translate(r)),
             ("POST", "/v2/correct") => self.text(body, "ai.correct", |t, r| t.correct(r)),
@@ -181,8 +338,19 @@ impl Service {
         }
     }
 
-    fn screen(&self, body: &[u8]) -> Response {
-        let req: ScreenRequest = match parse(body, "ai.screen") {
+    fn screen(&self, content_type: Option<&str>, body: &[u8]) -> Response {
+        // A `multipart/form-data` request: the JSON, then the bytes of the file.
+        let (json, files) = match content_type.and_then(boundary) {
+            Some(b) => match multipart(b, body) {
+                Some(mut parts) if !parts.is_empty() && parts[0].0 == v2::PART_REQUEST => {
+                    let json = parts.remove(0).1;
+                    (json, parts)
+                }
+                _ => return Response::error(400, "request"),
+            },
+            None => (body, Vec::new()),
+        };
+        let req: ScreenRequest = match parse(json, "ai.screen") {
             Ok(r) => r,
             Err(e) => return e,
         };
@@ -192,7 +360,7 @@ impl Service {
         if req.media.as_ref().is_some_and(|m| m.size > MAX_FILE_BYTES) {
             return Response::error(413, "too_large");
         }
-        Response::json(200, &self.cascade.screen(&req))
+        Response::json(200, &self.cascade.screen_parts(&req, &files))
     }
 
     fn text<R: DeserializeOwned, A: Serialize>(
@@ -242,11 +410,15 @@ impl Service {
                 "nodus_guard_request_seconds_total{{op=\"{op}\"}} {secs:.3}\n"
             ));
         }
+        let (working, waiting) = self
+            .queue
+            .lock()
+            .map(|q| (q.working, q.waiting.len()))
+            .unwrap_or_default();
         s.push_str("# TYPE nodus_guard_working gauge\n");
-        s.push_str(&format!(
-            "nodus_guard_working {}\n",
-            self.working.load(Ordering::SeqCst)
-        ));
+        s.push_str(&format!("nodus_guard_working {working}\n"));
+        s.push_str("# TYPE nodus_guard_waiting gauge\n");
+        s.push_str(&format!("nodus_guard_waiting {waiting}\n"));
         s.push_str("# EOF\n");
         Response {
             status: 200,
@@ -285,6 +457,83 @@ fn parse<R: DeserializeOwned>(body: &[u8], kind: &str) -> Result<R, Response> {
 /// Compares two keys in a time that does not depend on where they differ.
 fn same(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+/// The boundary of a `multipart/form-data` content type, if it is one. At most 70
+/// characters (RFC 2046 §5.1.1).
+fn boundary(content_type: &str) -> Option<&str> {
+    let mut items = content_type.split(';');
+    let kind = items.next()?.trim();
+    if !kind.eq_ignore_ascii_case("multipart/form-data") {
+        return None;
+    }
+    items.find_map(|p| {
+        let (k, v) = p.split_once('=')?;
+        k.trim()
+            .eq_ignore_ascii_case("boundary")
+            .then(|| v.trim().trim_matches('"'))
+            .filter(|b| !b.is_empty() && b.len() <= 70)
+    })
+}
+
+/// The parts of a `multipart/form-data` body (RFC 7578, RFC 2046 §5.1.1): name and
+/// bytes, borrowed from the body, in their order. `None` when the body does not follow
+/// the format.
+fn multipart<'b>(boundary: &str, body: &'b [u8]) -> Option<Vec<(&'b str, &'b [u8])>> {
+    // More parts than a request and its files: refused.
+    const MAX_PARTS: usize = 8;
+    let delimiter = format!("\r\n--{boundary}");
+    let finder = memchr::memmem::Finder::new(delimiter.as_bytes());
+    // The first delimiter may start the body (no line break before it).
+    let first = &delimiter.as_bytes()[2..];
+    let mut at = if body.starts_with(first) {
+        first.len()
+    } else {
+        finder.find(body)? + delimiter.len()
+    };
+    let mut parts = Vec::new();
+    loop {
+        let rest = &body[at..];
+        if rest.starts_with(b"--") {
+            return Some(parts);
+        }
+        // Spaces and tabs may follow a delimiter (transport padding).
+        let pad = rest
+            .iter()
+            .take_while(|b| matches!(b, b' ' | b'\t'))
+            .count();
+        let rest = rest[pad..].strip_prefix(b"\r\n")?;
+        let end = finder.find(rest)?;
+        let part = &rest[..end];
+        let mut headers = [httparse::EMPTY_HEADER; 8];
+        let Ok(httparse::Status::Complete((used, headers))) =
+            httparse::parse_headers(part, &mut headers)
+        else {
+            return None;
+        };
+        if parts.len() == MAX_PARTS {
+            return None;
+        }
+        parts.push((part_name(headers)?, &part[used..]));
+        at = body.len() - rest.len() + end + delimiter.len();
+    }
+}
+
+/// The `name` of a part, from its `Content-Disposition: form-data; name="…"` header.
+fn part_name<'b>(headers: &[httparse::Header<'b>]) -> Option<&'b str> {
+    let h = headers
+        .iter()
+        .find(|h| h.name.eq_ignore_ascii_case("content-disposition"))?;
+    std::str::from_utf8(h.value)
+        .ok()?
+        .split(';')
+        .skip(1)
+        .find_map(|p| {
+            let (k, v) = p.split_once('=')?;
+            k.trim()
+                .eq_ignore_ascii_case("name")
+                .then(|| v.trim().trim_matches('"'))
+        })
 }
 
 /// Where the service listens.
@@ -370,8 +619,9 @@ impl Listener {
             let open = open.clone();
             std::thread::spawn(move || {
                 let busy = open.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS;
+                // Counted out when the thread ends, after a panic too.
+                let _open = Open(open);
                 connection(stream, &service, busy);
-                open.fetch_sub(1, Ordering::SeqCst);
             });
         }
     }
@@ -398,13 +648,40 @@ fn unix(_: &str) -> Result<Listener> {
     bail!("Unix sockets are not on this system: use an address and port")
 }
 
-trait Stream: Read + Write + Send {}
-impl<T: Read + Write + Send> Stream for T {}
+/// An open connection, counted until dropped.
+struct Open(Arc<AtomicUsize>);
 
-fn busy() -> Response {
+impl Drop for Open {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// A connection: TCP or Unix socket.
+trait Stream: Read + Write + Send {
+    /// Says the answer is complete, and reads for [`DRAIN_TIMEOUT`] at most.
+    fn finish(&self);
+}
+
+impl Stream for std::net::TcpStream {
+    fn finish(&self) {
+        let _ = self.shutdown(std::net::Shutdown::Write);
+        let _ = self.set_read_timeout(Some(DRAIN_TIMEOUT));
+    }
+}
+
+#[cfg(unix)]
+impl Stream for std::os::unix::net::UnixStream {
+    fn finish(&self) {
+        let _ = self.shutdown(std::net::Shutdown::Write);
+        let _ = self.set_read_timeout(Some(DRAIN_TIMEOUT));
+    }
+}
+
+fn busy(retry_after_s: f64) -> Response {
     Response::json(
         503,
-        &json!({"error": "busy", "retry_after_s": RETRY_AFTER_S}),
+        &json!({"error": "busy", "retry_after_s": retry_after_s as u64}),
     )
 }
 
@@ -413,16 +690,25 @@ fn busy() -> Response {
 fn connection(mut s: Box<dyn Stream>, service: &Service, too_many: bool) {
     let start = Instant::now();
     let response = if too_many {
-        let r = busy();
+        let r = busy(RETRY_AFTER_S);
         service.record("", r.status, start);
         r
     } else {
-        match read_request(&mut s, service) {
-            Ok(r) => {
-                let a = service.answer(&r.method, &r.path, r.auth.as_deref(), &r.body, start);
-                if r.method == "POST" {
-                    service.release();
+        match read_request(s.as_mut(), service) {
+            Ok(mut r) => {
+                let a = service.answer(
+                    &r.method,
+                    &r.path,
+                    r.auth.as_deref(),
+                    r.content_type.as_deref(),
+                    &r.body,
+                    start,
+                );
+                if let Some(p) = r.place.as_mut() {
+                    p.done(a.status);
                 }
+                // The place is free before the answer is written.
+                drop(r);
                 a
             }
             Err((path, r)) => {
@@ -451,48 +737,65 @@ fn connection(mut s: Box<dyn Stream>, service: &Service, too_many: bool) {
         response.body
     );
     let _ = s.flush();
+    // The rest of a body not read (an answer given before it): read and dropped, so that
+    // the client gets the answer, not a reset connection.
+    s.finish();
+    let mut chunk = [0u8; 16 * 1024];
+    let mut left = MAX_BODY + MAX_HEAD as u64;
+    while left > 0 {
+        match s.read(&mut chunk) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => left = left.saturating_sub(n as u64),
+        }
+    }
 }
 
-struct Request {
+struct Request<'a> {
+    /// The place of a `POST` among the requests at work.
+    place: Option<Place<'a>>,
     method: String,
     path: String,
     auth: Option<String>,
+    content_type: Option<String>,
     body: Vec<u8>,
 }
 
 /// A request, or the answer to give at once (with the path, for the journal). A `POST`
-/// that is read has its place taken: the caller releases it.
-fn read_request(s: &mut dyn Stream, service: &Service) -> Result<Request, (String, Response)> {
-    let mut path = String::new();
-    match read_head(s) {
-        Err(r) => Err((path, r)),
-        Ok((head, buf)) => {
-            path.clone_from(&head.path);
-            if head.method == "POST" && !service.reserve() {
-                return Err((path, busy()));
-            }
-            match read_body(s, buf, head.length) {
-                Ok(body) => Ok(Request {
-                    method: head.method,
-                    path: head.path,
-                    auth: head.auth,
-                    body,
-                }),
-                Err(r) => {
-                    if head.method == "POST" {
-                        service.release();
-                    }
-                    Err((path, r))
-                }
-            }
-        }
+/// that is read has its place taken: it is freed when the request is dropped.
+fn read_request<'a>(
+    s: &mut dyn Stream,
+    service: &'a Service,
+) -> Result<Request<'a>, (String, Response)> {
+    let (head, buf) = read_head(s).map_err(|r| (String::new(), r))?;
+    let path = head.path.clone();
+    // The key first: a client without it takes no place in the queue.
+    if !service.allowed(head.auth.as_deref()) {
+        return Err((path, Response::error(401, "key")));
     }
+    let mut place = None;
+    if head.method == "POST" {
+        // T2 does not know the B2 node of a connection: no client.
+        place = Some(service.reserve(None).map_err(|r| (path.clone(), r))?);
+    }
+    let body = read_body(s, buf, head.length).map_err(|r| (path, r))?;
+    if let Some(p) = place.as_mut() {
+        p.start();
+    }
+    Ok(Request {
+        place,
+        method: head.method,
+        path: head.path,
+        auth: head.auth,
+        content_type: head.content_type,
+        body,
+    })
 }
 
 struct Head {
     method: String,
     path: String,
     auth: Option<String>,
+    content_type: Option<String>,
     length: u64,
 }
 
@@ -546,12 +849,14 @@ fn read_head(s: &mut dyn Stream) -> Result<(Head, Vec<u8>), Response> {
         .unwrap_or("")
         .into();
     let auth = header("authorization").map(str::to_owned);
+    let content_type = header("content-type").map(str::to_owned);
     let rest = buf[head_end..].to_vec();
     Ok((
         Head {
             method,
             path,
             auth,
+            content_type,
             length,
         },
         rest,
@@ -593,6 +898,7 @@ mod tests {
             languages: Vec::new(),
             functions: vec![Function::Screen],
             remote: false,
+            multipart: false,
         }
     }
 
@@ -655,13 +961,131 @@ mod tests {
 
     #[test]
     fn busy_when_the_models_are_at_work() {
+        // No queue: 503 at once.
         let s = service(None);
-        s.working.store(1, Ordering::SeqCst);
+        s.queue.lock().unwrap().working = 1;
         let r = s.handle("POST", "/v2/screen", None, SCREEN);
         assert_eq!(r.status, 503);
-        assert!(r.body.contains("\"retry_after_s\":5"));
-        s.working.store(0, Ordering::SeqCst);
+        assert!(r.body.contains("\"retry_after_s\":5"), "{}", r.body);
+        s.queue.lock().unwrap().working = 0;
         assert_eq!(s.handle("POST", "/v2/screen", None, SCREEN).status, 200);
+    }
+
+    #[test]
+    fn a_request_waits_its_turn() {
+        let s = Arc::new(service(None).with_queue(1, Duration::from_secs(5)));
+        s.queue.lock().unwrap().working = 1;
+        let first = {
+            let s = s.clone();
+            std::thread::spawn(move || s.handle_from(Some("A"), "POST", "/v2/screen", None, SCREEN))
+        };
+        while s.queue.lock().unwrap().waiting.is_empty() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // The queue is full: 503, with a wait computed on it.
+        let r = s.handle_from(Some("B"), "POST", "/v2/screen", None, SCREEN);
+        assert_eq!(r.status, 503);
+        assert!(r.body.contains("\"retry_after_s\":10"), "{}", r.body);
+        // The place at work is freed: the waiting request goes.
+        s.release(None);
+        assert_eq!(first.join().unwrap().status, 200);
+        assert_eq!(s.queue.lock().unwrap().working, 0);
+    }
+
+    #[test]
+    fn busy_at_once_when_the_turn_would_come_too_late() {
+        let s = service(None).with_queue(4, Duration::from_secs(5));
+        {
+            let mut q = s.queue.lock().unwrap();
+            q.working = 1;
+            q.mean_s = Some(10.0);
+        }
+        let start = Instant::now();
+        let r = s.handle_from(Some("A"), "POST", "/v2/screen", None, SCREEN);
+        assert_eq!(r.status, 503);
+        assert!(start.elapsed() < Duration::from_secs(1));
+        assert!(r.body.contains("\"retry_after_s\":10"), "{}", r.body);
+    }
+
+    #[test]
+    fn one_place_per_node_and_a_wait_at_most() {
+        let s = Arc::new(service(None).with_queue(4, Duration::from_millis(300)));
+        s.queue.lock().unwrap().working = 1;
+        let first = {
+            let s = s.clone();
+            std::thread::spawn(move || s.handle_from(Some("A"), "POST", "/v2/screen", None, SCREEN))
+        };
+        while s.queue.lock().unwrap().waiting.is_empty() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // The same node already waits: 503.
+        let r = s.handle_from(Some("A"), "POST", "/v2/screen", None, SCREEN);
+        assert_eq!(r.status, 503);
+        // Its turn does not come in time: 503, and it leaves the queue.
+        assert_eq!(first.join().unwrap().status, 503);
+        assert!(s.queue.lock().unwrap().waiting.is_empty());
+    }
+
+    /// A body as a B2 node builds it (B2 PR 278, `b2-app-node/src/ai.rs`).
+    fn form(boundary: &str, json: &str, file: &[u8]) -> Vec<u8> {
+        let mut b = format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"request\"\r\n\
+             Content-Type: application/json\r\n\r\n{json}\r\n--{boundary}\r\n\
+             Content-Disposition: form-data; name=\"file\"; filename=\"file\"\r\n\
+             Content-Type: image/png\r\n\r\n"
+        )
+        .into_bytes();
+        b.extend_from_slice(file);
+        b.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+        b
+    }
+
+    #[test]
+    fn reads_a_file_sent_as_bytes() {
+        let b = "xYz0";
+        // Bytes that hold line breaks and dashes, as any file may.
+        let file = b"\r\n--xY\r\n\x00\xff";
+        assert_eq!(
+            multipart(b, &form(b, "{}", file)).unwrap(),
+            [("request", &b"{}"[..]), ("file", &file[..])]
+        );
+        assert_eq!(
+            boundary("multipart/form-data; boundary=\"xYz0\""),
+            Some("xYz0")
+        );
+        assert_eq!(boundary("Multipart/Form-Data;boundary=xYz0"), Some("xYz0"));
+        assert_eq!(boundary("application/json"), None);
+        // Padding after a delimiter, a parameter name in capitals: read.
+        let padded =
+            b"--xYz0 \t\r\nContent-Disposition: form-data; NAME=request\r\n\r\n{}\r\n--xYz0--";
+        assert_eq!(multipart(b, padded).unwrap(), [("request", &b"{}"[..])]);
+        // Not the format: no end, or no name.
+        assert!(multipart(b, b"--xYz0\r\nX: y\r\n\r\nabc").is_none());
+        assert!(multipart(b, b"--xYz0\r\nX: y\r\n\r\nabc\r\n--xYz0--").is_none());
+
+        let s = service(None);
+        let json = format!(
+            r#"{{"version":2,"type":"ai.screen","id":"m1","categories":["personal_data"],"text":"06 12 34 56 78","media":{{"mime":"image/png","size":{},"sha256":"","source":{{"part":"file"}}}}}}"#,
+            file.len()
+        );
+        let ct = Some("multipart/form-data; boundary=xYz0");
+        let body = form(b, &json, file);
+        let r = s.answer("POST", "/v2/screen", None, ct, &body, Instant::now());
+        assert_eq!(r.status, 200, "{}", r.body);
+        assert!(r.body.contains("\"id\":\"m1\""), "{}", r.body);
+        assert!(r.body.contains("\"personal_data\""), "{}", r.body);
+        // The JSON part must come first.
+        let wrong = form(b, &json, file);
+        let wrong = String::from_utf8_lossy(&wrong).replace("name=\"request\"", "name=\"other\"");
+        let r = s.answer(
+            "POST",
+            "/v2/screen",
+            None,
+            ct,
+            wrong.as_bytes(),
+            Instant::now(),
+        );
+        assert_eq!(r.status, 400);
     }
 
     #[test]
@@ -701,6 +1125,24 @@ mod tests {
         assert!(out.starts_with("HTTP/1.1 401"), "{out}");
         let out = ask(b"POST /v2/screen HTTP/1.1\r\nContent-Length: 999999999\r\n\r\n".to_vec());
         assert!(out.starts_with("HTTP/1.1 413"), "{out}");
+        // A body not read (a refusal before it): the client still gets the answer.
+        let mut raw = format!(
+            "POST /v2/screen HTTP/1.1\r\nContent-Length: {}\r\n\r\n",
+            4 << 20
+        )
+        .into_bytes();
+        raw.resize(raw.len() + (4 << 20), b'x');
+        let mut c = std::net::TcpStream::connect(&addr).unwrap();
+        let writer = {
+            let mut c = c.try_clone().unwrap();
+            std::thread::spawn(move || {
+                let _ = c.write_all(&raw);
+            })
+        };
+        let mut out = String::new();
+        c.read_to_string(&mut out).unwrap();
+        writer.join().unwrap();
+        assert!(out.starts_with("HTTP/1.1 401"), "{out}");
     }
 
     #[cfg(unix)]

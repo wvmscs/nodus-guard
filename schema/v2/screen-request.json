@@ -158,6 +158,19 @@
             "b2_file"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The bytes of the file, in the part of this name of a `multipart/form-data`\nrequest (T2, B2 PR 278): no base64.",
+          "properties": {
+            "part": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "part"
+          ],
+          "type": "object"
         }
       ]
     }

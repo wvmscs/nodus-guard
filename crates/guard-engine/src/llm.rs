@@ -17,7 +17,8 @@ use std::time::Duration;
 
 use guard_wire::v2::{Finding, Media};
 use guard_wire::{Category, Grade};
-use serde_json::{json, Value};
+use serde::Serialize;
+use serde_json::Value;
 
 use crate::framing::{fill, Framing};
 use crate::{Detector, Part};
@@ -79,15 +80,6 @@ pub fn request_fields(text: &str) -> Result<Value, String> {
     Ok(v)
 }
 
-/// Adds the fields of `extra` (a JSON object) to `body`.
-fn add_fields(body: &mut Value, extra: &Value) {
-    if let (Some(body), Some(extra)) = (body.as_object_mut(), extra.as_object()) {
-        for (k, v) in extra {
-            body.insert(k.clone(), v.clone());
-        }
-    }
-}
-
 /// A text model with the written policy of the specification.
 pub struct PolicyLlm {
     config: LlmConfig,
@@ -139,21 +131,48 @@ impl PolicyLlm {
     /// One question: a system prompt and a user message (text, or an array of parts),
     /// with the request fields of the settings.
     pub fn chat(&self, system: &str, user: Value) -> Result<String, String> {
-        let mut body = json!({
-            "model": self.config.model,
-            "messages": [
-                {"role": "system", "content": system},
-                {"role": "user", "content": user},
-            ],
-        });
-        add_fields(&mut body, &self.config.request_fields);
-        if !self.config.think {
-            add_fields(&mut body, &self.config.no_think_fields);
-        }
-        self.ask(&body)
+        self.send(system, &user, 0)
     }
 
-    fn ask(&self, body: &Value) -> Result<String, String> {
+    /// The body of a request, written once into the buffer sent: an image is encoded in
+    /// base64 there, directly (or copied there, when the request gave it in base64).
+    /// `extra`: bytes the body holds beyond its text (the image), to size the buffer.
+    fn send(&self, system: &str, user: &impl Serialize, extra: usize) -> Result<String, String> {
+        let mut fields = serde_json::Map::new();
+        let mut take = |extra: &Value| {
+            if let Some(extra) = extra.as_object() {
+                for (k, v) in extra {
+                    // The model and the messages are the service's.
+                    if k != "model" && k != "messages" {
+                        fields.insert(k.clone(), v.clone());
+                    }
+                }
+            }
+        };
+        take(&self.config.request_fields);
+        if !self.config.think {
+            take(&self.config.no_think_fields);
+        }
+        let body = Body {
+            model: &self.config.model,
+            messages: (
+                Message {
+                    role: "system",
+                    content: system,
+                },
+                Message {
+                    role: "user",
+                    content: user,
+                },
+            ),
+            fields,
+        };
+        let mut buf = Vec::with_capacity(system.len() + extra + 4096);
+        serde_json::to_writer(&mut buf, &body).map_err(|e| format!("request: {e}"))?;
+        self.ask(buf)
+    }
+
+    fn ask(&self, body: Vec<u8>) -> Result<String, String> {
         let url = format!("{}/chat/completions", self.config.url.trim_end_matches('/'));
         let mut req = self.agent.post(&url);
         if let Some(key) = &self.config.api_key {
@@ -161,7 +180,7 @@ impl PolicyLlm {
         }
         let mut resp = req
             .content_type("application/json")
-            .send(body.to_string())
+            .send(body)
             .map_err(|e| format!("model server: {e}"))?;
         let text = resp
             .body_mut()
@@ -194,12 +213,13 @@ impl Detector for PolicyLlm {
             return Err("file type not given to this model (setting)".into());
         }
         let framing = &self.config.framing;
-        let user = if part.media == Media::Text {
-            json!(content(framing, part, wanted))
+        let system = policy(&self.config.policy, wanted)?;
+        let answer = if part.media == Media::Text {
+            self.send(&system, &content(framing, part, wanted), 0)?
         } else {
-            image_content(framing, part)
+            let user = image_content(framing, part);
+            self.send(&system, &user, part.data.len() / 3 * 4 + 4)?
         };
-        let answer = self.chat(&policy(&self.config.policy, wanted)?, user)?;
         read_answer(&answer, wanted)
     }
 }
@@ -212,14 +232,74 @@ pub const DEFAULT_POLICY: &str = include_str!("../../../policy/text.txt");
 /// The policy for images, from `policy/image.txt`.
 pub const IMAGE_POLICY: &str = include_str!("../../../policy/image.txt");
 
+/// The body of a request to an OpenAI-compatible server: the model, the two messages,
+/// then the request fields of the settings.
+#[derive(Serialize)]
+struct Body<'a, U: Serialize> {
+    model: &'a str,
+    messages: (Message<'a, &'a str>, Message<'a, &'a U>),
+    #[serde(flatten)]
+    fields: serde_json::Map<String, Value>,
+}
+
+#[derive(Serialize)]
+struct Message<'a, C: Serialize> {
+    role: &'a str,
+    content: C,
+}
+
+/// A part of a user message, as OpenAI-compatible servers read them.
+#[derive(Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum Item<'a> {
+    Text { text: String },
+    ImageUrl { image_url: ImageUrl<'a> },
+}
+
+#[derive(Serialize)]
+struct ImageUrl<'a> {
+    url: DataUrl<'a>,
+}
+
+/// A `data:` URL, written straight into the request: no base64 text kept beside it.
+struct DataUrl<'a> {
+    mime: &'a str,
+    data: &'a [u8],
+    /// The same bytes in standard base64, when the request gave them so (checked).
+    base64: Option<&'a str>,
+}
+
+impl Serialize for DataUrl<'_> {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        use base64::display::Base64Display;
+        use base64::engine::general_purpose::STANDARD;
+        match self.base64 {
+            Some(b64) => s.collect_str(&format_args!("data:{};base64,{b64}", self.mime)),
+            None => s.collect_str(&format_args!(
+                "data:{};base64,{}",
+                self.mime,
+                Base64Display::new(self.data, &STANDARD)
+            )),
+        }
+    }
+}
+
 /// An image and its caption, as OpenAI-compatible servers read them.
-fn image_content(framing: &Framing, part: &Part<'_>) -> Value {
-    use base64::Engine;
-    let data = base64::engine::general_purpose::STANDARD.encode(part.data);
-    json!([
-        {"type": "text", "text": fill(&framing.image, "caption", part.text)},
-        {"type": "image_url", "image_url": {"url": format!("data:{};base64,{data}", part.mime)}},
-    ])
+fn image_content<'a>(framing: &Framing, part: &'a Part<'a>) -> [Item<'a>; 2] {
+    [
+        Item::Text {
+            text: fill(&framing.image, "caption", part.text),
+        },
+        Item::ImageUrl {
+            image_url: ImageUrl {
+                url: DataUrl {
+                    mime: part.mime,
+                    data: part.data,
+                    base64: part.base64,
+                },
+            },
+        },
+    ]
 }
 
 /// The policy for the categories asked for only.
@@ -313,6 +393,7 @@ fn read_answer(answer: &str, wanted: &[Category]) -> Result<Vec<Finding>, String
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
     use std::io::{BufRead, BufReader, Read, Write};
     use std::net::TcpListener;
     use std::thread;
@@ -380,6 +461,7 @@ mod tests {
             context,
             data: &[],
             mime: "",
+            base64: None,
         }
     }
 
@@ -473,6 +555,7 @@ mod tests {
             context: &[],
             data: b"\xff\xd8jpeg",
             mime: "image/jpeg",
+            base64: None,
         };
         let f = vision.detect(&part, &[Category::Nudity]).unwrap();
         assert_eq!(f[0].grade, Grade::Recognised);
@@ -488,6 +571,26 @@ mod tests {
             .unwrap()
             .contains("images"));
         assert!(policy(IMAGE_POLICY, &ALL).is_ok());
+        // The fields of the settings follow the messages.
+        assert_eq!(body["temperature"], 0);
+
+        // Given in base64 by the request: sent as it is, not encoded again.
+        let (url, h) = server(r#"{"nudity":"absent"}"#);
+        let mut c = llm(url).config;
+        c.media = Media::Image;
+        c.policy = IMAGE_POLICY.into();
+        let part = Part {
+            base64: Some("Z2l2ZW4="),
+            ..part
+        };
+        PolicyLlm::new(c)
+            .detect(&part, &[Category::Nudity])
+            .unwrap();
+        let body = h.join().unwrap();
+        assert_eq!(
+            body["messages"][1]["content"][1]["image_url"]["url"],
+            "data:image/jpeg;base64,Z2l2ZW4="
+        );
     }
 
     #[test]
@@ -503,6 +606,7 @@ mod tests {
             context: &[],
             data: b"<svg/>",
             mime: "image/svg+xml",
+            base64: None,
         };
         let e = vision.detect(&part, &[Category::Nudity]).unwrap_err();
         assert!(e.contains("setting"), "{e}");
@@ -631,6 +735,7 @@ mod tests {
                 context: &[],
                 data: &data,
                 mime: "image/png",
+                base64: None,
             };
             let start = std::time::Instant::now();
             let found = match vision.detect(&part, &ALL) {
