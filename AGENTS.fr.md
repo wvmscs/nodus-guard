@@ -41,6 +41,11 @@ réutilise des crates. **Dépôt public.**
     une date de fin. Critères : `docs/tools/criteria.toml` ; `cargo xtask tools` les
     vérifie, et T0 aussi. Claude Code lance son agent `tool-quality` quand un outil est
     ajouté ou changé.
+15. **Aucune hypothèse en dur sur ce que le projet ne maîtrise pas** (ce qu'un modèle lit ou
+    accepte, comportement d'un fournisseur, types de fichier, limites et formats d'autres
+    programmes) : c'est un réglage avec un défaut écrit, ou le code le lit à l'exécution, ou
+    le code donne sa source et un contrôle échoue quand elle change ; Claude Code lance son
+    agent `code-quality` avant chaque push de code.
 
 ## Développement et qualification
 
