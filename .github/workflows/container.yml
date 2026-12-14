@@ -1,0 +1,116 @@
+# SPDX-FileCopyrightText: 2026 William VITAL, FR (wvmscs)
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Builds the container image of nodus-guard (deploy/container/Containerfile) on the lab
+# machine, checks it, and publishes it to the GitHub Container Registry (ghcr.io) when
+# asked. Started by hand only. Manual: docs/CONTAINER.md.
+name: Container
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Commit, branch or tag to build
+        default: main
+        required: true
+      tag:
+        description: "Image tag, such as 0.1.0 (letters, digits, '.', '_', '-')"
+        required: true
+      platforms:
+        description: Architectures of the image, comma-separated
+        default: linux/amd64,linux/arm64
+        required: true
+      publish:
+        description: Publish the image to ghcr.io (otherwise build and check only)
+        type: boolean
+        default: false
+      latest:
+        description: When published, also give the tag latest
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: container
+  cancel-in-progress: false
+
+jobs:
+  image:
+    name: Image
+    runs-on: [self-hosted, nodus-guard]
+    timeout-minutes: 60
+    env:
+      TAG: ${{ inputs.tag }}
+      PLATFORMS: ${{ inputs.platforms }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          # The token stays out of .git/config on the lab machine.
+          persist-credentials: false
+      - name: Check the inputs and the tools
+        run: |
+          set -eu
+          if ! [[ $TAG =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
+            echo "::error::the tag is not a valid image tag"; exit 1
+          fi
+          if ! [[ $PLATFORMS =~ ^linux/(amd64|arm64)(,linux/(amd64|arm64))*$ ]]; then
+            echo "::error::platforms: give linux/amd64, linux/arm64 or both, comma-separated"; exit 1
+          fi
+          command -v podman >/dev/null || { echo "::error::podman is not installed on the runner (docs/RUNNER.md)"; exit 1; }
+          # Podman 4 or later: a build for several platforms into a manifest list.
+          major="$(podman version --format '{{.Client.Version}}' | cut -d. -f1)"
+          [ "$major" -ge 4 ] || { echo "::error::podman 4 or later is needed (docs/RUNNER.md)"; exit 1; }
+          podman --version
+          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+          echo "NATIVE=linux/$(podman info --format '{{.Host.Arch}}')" >> "$GITHUB_ENV"
+          echo "REGISTRY_AUTH_FILE=$RUNNER_TEMP/ghcr-auth.json" >> "$GITHUB_ENV"
+      - name: Build
+        run: |
+          set -eu
+          podman manifest rm "$IMAGE:$TAG" 2>/dev/null || true
+          podman build -f deploy/container/Containerfile \
+            --pull=newer \
+            --platform "$PLATFORMS" \
+            --manifest "$IMAGE:$TAG" \
+            --build-arg VERSION="$TAG" \
+            --build-arg REVISION="$(git rev-parse HEAD)" \
+            .
+      - name: Check
+        # Only the image of the runner's own architecture can start here (no emulation).
+        run: |
+          set -eu
+          if [[ ",$PLATFORMS," != *",$NATIVE,"* ]]; then
+            echo "::warning::no image for $NATIVE: no image was started"
+            exit 0
+          fi
+          podman run --rm --platform "$NATIVE" "$IMAGE:$TAG" --version
+          podman run --rm --platform "$NATIVE" "$IMAGE:$TAG" capabilities
+          for p in ${PLATFORMS//,/ }; do
+            [ "$p" = "$NATIVE" ] || echo "::notice::$p was built but not started (no emulation)"
+          done
+      - name: Publish
+        if: inputs.publish
+        env:
+          LATEST: ${{ inputs.latest }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          printf '%s' "$GHCR_TOKEN" | podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          podman manifest push --all "$IMAGE:$TAG" "docker://$IMAGE:$TAG"
+          if [ "$LATEST" = "true" ]; then
+            podman manifest push --all "$IMAGE:$TAG" "docker://$IMAGE:latest"
+          fi
+          echo "Published: $IMAGE:$TAG" >> "$GITHUB_STEP_SUMMARY"
+      - name: Clean up
+        # No access token and no image of nodus-guard stay on the lab machine. The base
+        # images stay, for the next build (docs/RUNNER.md).
+        if: always()
+        run: |
+          podman logout ghcr.io 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/ghcr-auth.json"
+          podman manifest rm "$IMAGE:$TAG" 2>/dev/null || true
+          podman image prune -f >/dev/null || true

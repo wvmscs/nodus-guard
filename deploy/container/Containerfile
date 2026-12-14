@@ -1,0 +1,75 @@
+# SPDX-FileCopyrightText: 2026 William VITAL, FR (wvmscs)
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# The container image of nodus-guard (the T2 service and the one-shot commands).
+# Manual: docs/CONTAINER.md. Build from the repository root:
+#
+#   podman build -f deploy/container/Containerfile -t nodus-guard .
+#   docker build -f deploy/container/Containerfile -t nodus-guard .
+#
+# Several architectures (no emulation: the build stage cross-compiles, the last stage
+# runs no command):
+#
+#   podman build -f deploy/container/Containerfile --platform linux/amd64,linux/arm64 \
+#     --manifest nodus-guard .
+
+# Needs BuildKit (docker 23 or later) or buildah (podman): they give BUILDPLATFORM and
+# TARGETARCH. The images used, with a default; give another with --build-arg.
+# RUST_IMAGE must hold Rust 1.92 or later (workspace rust-version) on Debian (apt).
+# RUNTIME_IMAGE must hold the glibc of a Debian equal to or later than the one of
+# RUST_IMAGE, and libgcc; the program runs there as user 65532 (no /etc/passwd needed).
+ARG RUST_IMAGE=docker.io/library/rust:1.92-slim-bookworm
+ARG RUNTIME_IMAGE=gcr.io/distroless/cc-debian12:nonroot
+
+FROM --platform=$BUILDPLATFORM ${RUST_IMAGE} AS build
+ARG TARGETARCH
+WORKDIR /src
+# The cross C compiler for ring (rustls), only when the target is not the build machine.
+# Package and program names: Debian's cross toolchains (gcc-<arch>-linux-gnu gives the
+# program <arch>-linux-gnu-gcc). When Debian changes them, apt-get fails here.
+RUN set -eu; \
+    case "$TARGETARCH" in \
+      amd64) arch=x86_64; deb=x86-64; libc=amd64 ;; \
+      arm64) arch=aarch64; deb=aarch64; libc=arm64 ;; \
+      *) echo "unsupported architecture: $TARGETARCH" >&2; exit 1 ;; \
+    esac; \
+    echo "$arch-unknown-linux-gnu" > /target; \
+    if [ "$(uname -m)" != "$arch" ]; then \
+      apt-get update; \
+      apt-get install -y --no-install-recommends "gcc-$deb-linux-gnu" "libc6-dev-$libc-cross"; \
+      rm -rf /var/lib/apt/lists/*; \
+      rustup target add "$arch-unknown-linux-gnu"; \
+    fi
+COPY . .
+# For another architecture, the cross compiler links and compiles C for the target only;
+# on the build machine's own architecture, the native compiler does all.
+RUN set -eu; \
+    target="$(cat /target)"; \
+    arch="${target%%-*}"; \
+    if [ "$(uname -m)" != "$arch" ]; then \
+      t="$(printf '%s' "$target" | tr 'a-z-' 'A-Z_')"; \
+      export "CARGO_TARGET_${t}_LINKER=$arch-linux-gnu-gcc"; \
+      export "CC_$(printf '%s' "$target" | tr '-' '_')=$arch-linux-gnu-gcc"; \
+    fi; \
+    cargo build --release --locked -p nodus-guard --target "$target"; \
+    cp "target/$target/release/nodus-guard" /nodus-guard
+
+FROM ${RUNTIME_IMAGE}
+ARG VERSION=dev
+ARG REVISION=unknown
+LABEL org.opencontainers.image.title="nodus-guard" \
+      org.opencontainers.image.description="Content screening service for B2 (protection of minors)" \
+      org.opencontainers.image.source="https://github.com/wvmscs/nodus-guard" \
+      org.opencontainers.image.documentation="https://github.com/wvmscs/nodus-guard/blob/main/docs/CONTAINER.md" \
+      org.opencontainers.image.licenses="GPL-3.0-or-later" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${REVISION}"
+COPY --from=build /nodus-guard /usr/local/bin/nodus-guard
+# The written policies and prompts, as built in: a copy to start from when the operator
+# gives their own file (--policy, --framing…).
+COPY policy/ /usr/share/nodus-guard/policy/
+COPY LICENSE /usr/share/doc/nodus-guard/LICENSE
+# The image keeps nothing: no volume, no state. It runs as an unprivileged user.
+USER 65532:65532
+ENTRYPOINT ["/usr/local/bin/nodus-guard"]
+CMD ["--help"]
