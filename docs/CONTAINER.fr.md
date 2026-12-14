@@ -7,7 +7,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 Cette page dit comment faire tourner nodus-guard en conteneur (podman ou docker), à côté
 d'un nœud B2, et comment publier l'image. Version anglaise de référence :
-[`CONTAINER.md`](CONTAINER.md). Fiche d'outil : [`tools/container.md`](tools/container.md).
+[`CONTAINER.md`](CONTAINER.md). Fiche d'outil :
+[`tools/container.md`](tools/container.md).
 
 ## Ce que contient l'image
 
@@ -18,8 +19,11 @@ d'un nœud B2, et comment publier l'image. Version anglaise de référence :
 - Aucun modèle, aucune clé, aucun volume. L'image ne garde rien : ni contenu, ni cache.
 
 L'image fait tourner le service en transport T2 (`serve`) et les commandes ponctuelles
-(`screen`, `capabilities`…). Le nœud d'analyse (T3, `agent`) a besoin de `b2` sur la même
-machine ; `b2` n'est pas dans l'image.
+(`screen`, `capabilities`…).
+
+En option, une seconde image (tag `<tag>-b2`) contient aussi `b2`, pris dans la dernière
+release de NodusRetis, pour le nœud d'analyse (T3, `agent`) : voir la
+[section 9](#9-option--le-nœud-danalyse-avec-b2-t3).
 
 ## 1. Obtenir l'image
 
@@ -112,7 +116,8 @@ journald s'appliquent).
 
 Les autres réglages (`--policy`, `--request-fields`, `--max-parallel`…) sont dans
 [`TRY.fr.md`](TRY.fr.md) et dans `nodus-guard --help`. Pour votre propre fichier de
-politique, montez-le en lecture seule et nommez-le : `-v ~/ma-politique.txt:/policy.txt:ro,Z`
+politique, montez-le en lecture seule et nommez-le : `-v
+~/ma-politique.txt:/policy.txt:ro,Z`
 puis `--policy /policy.txt`.
 
 ## 5. Vérifier
@@ -176,7 +181,8 @@ seulement.
    pour l'utilisateur du runner).
 2. Dans GitHub : *Actions → Container → Run workflow*. Donnez `ref` (le commit ou le
    tag), `tag` (par exemple `0.1.0`), les architectures, et cochez `publish` (et `latest`
-   si vous voulez).
+   si vous voulez). Cochez `b2` pour construire et publier aussi l'image avec b2
+   (`<tag>-b2`, `latest-b2`), avec la release de `b2_release` (par défaut `latest`).
 3. Première publication seulement : dans GitHub, *Packages → nodus-guard → Package
    settings*, choisissez *Change visibility → Public*. L'image reste privée tant que ce
    n'est pas fait.
@@ -186,3 +192,82 @@ l'architecture du runner : l'image de l'autre architecture est construite, pas d
 Après le lancement, aucune image de nodus-guard et aucun jeton d'accès ne restent sur le
 runner ; les images de base restent pour la construction suivante
 ([`RUNNER.fr.md`](RUNNER.fr.md)).
+
+## 9. Option : le nœud d'analyse avec b2 (T3)
+
+L'image `<tag>-b2` contient nodus-guard et `b2`. Les téléphones et les apps B2 la
+joignent par messages privés B2, chiffrés de bout en bout : aucun port à ouvrir.
+
+- **D'où vient b2** : de la release de
+  [nodusretis-org](https://github.com/wvmscs/nodusretis-org/releases/latest), `latest` par
+  défaut, au moment de la construction de l'image. La construction le vérifie comme le
+  dit [`VERIFY.md`](https://github.com/wvmscs/nodusretis-org/blob/main/VERIFY.md) de
+  NodusRetis : la signature de `SHA256SUMS.asc` (clé
+  `9934918FAC077C3D02BFFF1D405354B48708C96F`, copie dans
+  `deploy/container/nodusretis-signer.pub.asc`), le SHA-256 de `NodusRetis-linux.sh`,
+  puis la signature de `b2`. Une vérification ratée arrête la construction.
+  `b2 --version` dans le conteneur donne la version. Pour une autre release :
+  `--build-arg B2_RELEASE=<tag>`. Un b2 plus récent vient avec une nouvelle image :
+  tirez-la et relancez le conteneur. Une construction locale avec `latest` peut garder
+  un b2 plus ancien de son cache : donnez le tag de la release, ou `--no-cache`.
+- **Ce que fait le conteneur au démarrage** : au premier démarrage, il crée l'identité du
+  nœud (`b2 init`) dans le volume `/data`. Puis il démarre le nœud (`b2 run`, Tor intégré
+  à b2), attend qu'il réponde, et démarre `nodus-guard agent` sur lui. Quand l'un des
+  deux s'arrête, le conteneur s'arrête, et sa politique de redémarrage relance les deux.
+- **Ce qu'il garde** : le volume `/data` contient l'identité du nœud et les données de
+  b2. Gardez-le : sans lui, un nouveau nœud avec une nouvelle empreinte est créé, et il
+  faut inviter les apps à nouveau. nodus-guard efface du nœud chaque demande, sa réponse
+  et son fichier dès qu'il a répondu. Il n'efface pas ce qui ne lui est pas une demande :
+  un message d'un nœud qu'il ne sert pas, un message sans le préfixe T3, ou un fichier
+  qu'aucune demande ne nomme. Ils restent dans `/data` comme b2 les garde.
+
+### Le démarrer
+
+1. Écrivez `~/.config/nodus-guard/agent-container.env` (`umask 077` d'abord). Chaque
+   ligne est facultative :
+
+   ```sh
+   # B2_NICKNAME=nodus-guard   # nom du nœud, pris au premier démarrage seulement
+   # B2_PIN=                   # le PIN du nœud, si vous lui en avez donné un
+   # B2_RUN_ARGS=              # options de `b2 run`
+   # B2_START_WAIT_S=300       # attente maximale du nœud au démarrage, en secondes
+   # PROVIDER_KEY=             # la clé d'un fournisseur sur Internet, si vous en utilisez un
+   ```
+
+2. Démarrez-le. Les arguments après l'image sont les options de `nodus-guard agent` :
+
+   ```sh
+   podman run -d --name nodus-guard-agent --restart=always --network host \
+     -v nodus-guard-b2:/data \
+     --env-file ~/.config/nodus-guard/agent-container.env \
+     ghcr.io/wvmscs/nodus-guard:<tag>-b2 \
+     --any-client \
+     --model-url http://127.0.0.1:11434/v1 --model <modèle texte> --no-think \
+     --vision-model <modèle vision>
+   ```
+
+   `--any-client` sert tout nœud B2 qui écrit au nœud d'analyse. Pour ne servir que
+   certains nœuds, donnez à la place `--client <empreinte>` pour chacun. Avec un
+   fournisseur sur Internet, donnez `--remote --api-key-env PROVIDER_KEY` et son adresse,
+   comme à la section 4. `--network host` n'est utile que pour un serveur de modèles sur
+   la même machine.
+
+3. Lisez l'empreinte du nœud : `podman exec nodus-guard-agent b2 status` (l'empreinte
+   du nœud est dans sa sortie, et aussi au début du journal).
+
+### Inviter les apps
+
+Créez une invitation du nœud d'analyse, puis ouvrez-la dans l'app B2 de chaque téléphone
+à protéger (`docs/SERVICE-INVITATIONS.md` de NodusRetis) :
+
+```sh
+podman exec nodus-guard-agent b2 service invite --name "Analyse" --kind agent
+```
+
+La commande donne un lien `nodusretis://`. Le nœud doit d'abord avoir joint ses relais
+(de quelques secondes à quelques minutes après le démarrage, par Tor).
+
+### Mettre à jour
+
+`podman pull ghcr.io/wvmscs/nodus-guard:<tag>-b2`, `podman rm -f nodus-guard-agent`,
+puis la même commande `podman run`. Le volume garde le nœud : son empreinte ne change pas.

@@ -1,10 +1,14 @@
 # SPDX-FileCopyrightText: 2026 William VITAL, FR (wvmscs)
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# The container image of nodus-guard (the T2 service and the one-shot commands).
-# Manual: docs/CONTAINER.md. Build from the repository root:
+# The container images of nodus-guard. Manual: docs/CONTAINER.md. Two targets:
+# - guard (the default): nodus-guard alone, for the T2 service and the one-shot commands;
+# - b2 (on option): nodus-guard with the b2 of a NodusRetis release (default: the latest)
+#   and the start of both, for the analysis node (T3).
+# Build from the repository root:
 #
 #   podman build -f deploy/container/Containerfile -t nodus-guard .
+#   podman build -f deploy/container/Containerfile --target b2 -t nodus-guard:b2 .
 #   docker build -f deploy/container/Containerfile -t nodus-guard .
 #
 # Several architectures (no emulation: the build stage cross-compiles, the last stage
@@ -18,8 +22,11 @@
 # RUST_IMAGE must hold Rust 1.92 or later (workspace rust-version) on Debian (apt).
 # RUNTIME_IMAGE must hold the glibc of a Debian equal to or later than the one of
 # RUST_IMAGE, and libgcc; the program runs there as user 65532 (no /etc/passwd needed).
+# B2_IMAGE (target b2) is a Debian with bash, apt and that glibc too: b2 is a static
+# program of the release, the start script needs a shell.
 ARG RUST_IMAGE=docker.io/library/rust:1.92-slim-bookworm
 ARG RUNTIME_IMAGE=gcr.io/distroless/cc-debian12:nonroot
+ARG B2_IMAGE=docker.io/library/debian:trixie-slim
 
 FROM --platform=$BUILDPLATFORM ${RUST_IMAGE} AS build
 ARG TARGETARCH
@@ -54,7 +61,80 @@ RUN set -eu; \
     cargo build --release --locked -p nodus-guard --target "$target"; \
     cp "target/$target/release/nodus-guard" /nodus-guard
 
-FROM ${RUNTIME_IMAGE}
+# --- Target b2, on option: the b2 of a NodusRetis release, checked as NodusRetis says
+# (nodusretis-org, VERIFY.md): the SHA-256 of NodusRetis-linux.sh in SHA256SUMS.asc, the
+# signature of SHA256SUMS.asc, then the signature of the b2 of the target. The key is a
+# copy of nodusretis-org's signer.pub.asc; a key or a fingerprint that changes stops the
+# build. Runs on the build machine: no emulation.
+FROM --platform=$BUILDPLATFORM ${B2_IMAGE} AS b2-release
+# The release: `latest`, or a tag of github.com/<B2_RELEASE_REPO>/releases. With
+# `latest`, a local build may keep an older b2 from its cache: give a tag, or --no-cache.
+# The workflow Container gives the tag that `latest` names at the start of its run.
+ARG B2_RELEASE=latest
+ARG B2_RELEASE_REPO=wvmscs/nodusretis-org
+ARG B2_SIGNER_FINGERPRINT=9934918FAC077C3D02BFFF1D405354B48708C96F
+ARG TARGETARCH
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl gnupg xz-utils \
+    && rm -rf /var/lib/apt/lists/*
+COPY deploy/container/nodusretis-signer.pub.asc /release/signer.pub.asc
+WORKDIR /release
+# The payload format (a line __B2_PAYLOAD__, then a tar.xz with b2-<arch> and its .sig.asc)
+# is the one of NodusRetis-linux.sh, read as nodusretis-org demo/Dockerfile reads it.
+RUN set -eu; \
+    case "$B2_RELEASE" in \
+      latest) base="https://github.com/${B2_RELEASE_REPO}/releases/latest/download" ;; \
+      *) base="https://github.com/${B2_RELEASE_REPO}/releases/download/${B2_RELEASE}" ;; \
+    esac; \
+    curl -fsSL -o NodusRetis-linux.sh "$base/NodusRetis-linux.sh"; \
+    curl -fsSL -o SHA256SUMS.asc "$base/SHA256SUMS.asc"; \
+    export GNUPGHOME="$(mktemp -d)"; \
+    gpg --batch --quiet --import signer.pub.asc; \
+    signer="$(gpg --batch --status-fd 1 --verify SHA256SUMS.asc 2>/dev/null | awk '$2 == "VALIDSIG" { print $NF }')"; \
+    test "$signer" = "$B2_SIGNER_FINGERPRINT" || { echo "SHA256SUMS.asc: bad signature" >&2; exit 1; }; \
+    gpg --batch --quiet --decrypt SHA256SUMS.asc 2>/dev/null | grep ' NodusRetis-linux.sh$' | sha256sum -c -; \
+    line="$(grep -a -n -m 1 '^__B2_PAYLOAD__$' NodusRetis-linux.sh | cut -d: -f1)"; \
+    test -n "$line" || { echo "NodusRetis-linux.sh: no payload" >&2; exit 1; }; \
+    mkdir payload; \
+    tail -n +"$((line + 1))" NodusRetis-linux.sh | xz -dc | tar -xf - -C payload; \
+    case "$TARGETARCH" in amd64) arch=x86_64 ;; arm64) arch=aarch64 ;; *) echo "no b2 for $TARGETARCH" >&2; exit 1 ;; esac; \
+    signer="$(gpg --batch --status-fd 1 --verify "payload/b2-$arch.sig.asc" "payload/b2-$arch" 2>/dev/null | awk '$2 == "VALIDSIG" { print $NF }')"; \
+    test "$signer" = "$B2_SIGNER_FINGERPRINT" || { echo "b2-$arch: bad signature" >&2; exit 1; }; \
+    install -m 0755 "payload/b2-$arch" /release/b2; \
+    b2_build="payload/b2-$(uname -m)"; \
+    if [ -x "$b2_build" ]; then "$b2_build" --version > /release/b2-version; else echo "$B2_RELEASE" > /release/b2-version; fi; \
+    rm -rf payload NodusRetis-linux.sh "$GNUPGHOME"; \
+    install -d -m 0700 /out/data
+
+FROM ${B2_IMAGE} AS b2
+ARG VERSION=dev
+ARG REVISION=unknown
+LABEL org.opencontainers.image.title="nodus-guard with b2" \
+      org.opencontainers.image.description="Content screening service for B2 (protection of minors), with a B2 node for the analysis node (T3)" \
+      org.opencontainers.image.source="https://github.com/wvmscs/nodus-guard" \
+      org.opencontainers.image.documentation="https://github.com/wvmscs/nodus-guard/blob/main/docs/CONTAINER.md" \
+      org.opencontainers.image.licenses="GPL-3.0-or-later" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${REVISION}"
+COPY --from=build /nodus-guard /usr/local/bin/nodus-guard
+COPY --from=b2-release /release/b2 /usr/local/bin/b2
+COPY --from=b2-release /release/b2-version /usr/share/nodus-guard/b2-version
+COPY policy/ /usr/share/nodus-guard/policy/
+COPY LICENSE /usr/share/doc/nodus-guard/LICENSE
+COPY deploy/container/b2-agent-start.sh /usr/local/bin/b2-agent-start
+# The B2 node keeps its identity and its data in /data (a volume of the operator): the
+# folder belongs to the unprivileged user, so a new volume takes that owner. No RUN in
+# this stage: an image of another architecture needs no emulation.
+COPY --from=b2-release --chown=65532:65532 /out/ /
+ENV B2_HOME=/data/b2 \
+    HOME=/data
+USER 65532:65532
+WORKDIR /data
+ENTRYPOINT ["/usr/local/bin/b2-agent-start"]
+CMD ["--help"]
+
+# --- Target guard, the default (the last stage): nodus-guard alone.
+FROM ${RUNTIME_IMAGE} AS guard
 ARG VERSION=dev
 ARG REVISION=unknown
 LABEL org.opencontainers.image.title="nodus-guard" \

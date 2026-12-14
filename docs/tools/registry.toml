@@ -49,7 +49,11 @@ entries = ["xtask/src/main.rs"]
 [[tool]]
 name = "nodus-guard container image"
 sheet = "container.md"
-entries = ["deploy/container/Containerfile"]
+entries = [
+    "deploy/container/Containerfile",
+    "deploy/container/b2-agent-start.sh",
+    "deploy/container/nodusretis-signer.pub.asc",
+]
 
 [[throwaway]]
 entry = "probe/src/main.rs"

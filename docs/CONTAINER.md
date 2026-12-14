@@ -18,8 +18,11 @@ Tool sheet: [`tools/container.md`](tools/container.md).
 - No model, no key, no volume. The image keeps nothing: no content, no cache.
 
 The image runs the service on transport T2 (`serve`) and the one-shot commands
-(`screen`, `capabilities`…). The analysis node (T3, `agent`) needs `b2` on the same
-machine; it is not in the image.
+(`screen`, `capabilities`…).
+
+On option, a second image (tag `<tag>-b2`) also holds `b2`, taken from the latest
+NodusRetis release, for the analysis node (T3, `agent`): see
+[section 9](#9-option-the-analysis-node-with-b2-t3).
 
 ## 1. Get the image
 
@@ -174,6 +177,8 @@ publishes it to `ghcr.io/wvmscs/nodus-guard` when asked. It is started by hand o
    the runner's user).
 2. In GitHub: *Actions → Container → Run workflow*. Give `ref` (the commit or tag), `tag`
    (such as `0.1.0`), the architectures, and tick `publish` (and `latest` if you want).
+   Tick `b2` to build and publish also the image with b2 (`<tag>-b2`, `latest-b2`), with
+   the release of `b2_release` (default `latest`).
 3. First publication only: in GitHub, *Packages → nodus-guard → Package settings*,
    choose *Change visibility → Public*. The image is private until you do it.
 
@@ -181,3 +186,81 @@ Without `publish`, the workflow builds and checks only. It starts only the image
 runner's own architecture: the image of the other architecture is built, not started.
 After the run, no image of nodus-guard and no access token stay on the runner; the base
 images stay for the next build ([`RUNNER.md`](RUNNER.md)).
+
+## 9. Option: the analysis node with b2 (T3)
+
+The image `<tag>-b2` holds nodus-guard and `b2`. Phones and the B2 apps reach it by
+private B2 messages, encrypted end to end: no port to open.
+
+- **Where b2 comes from**: the release of
+  [nodusretis-org](https://github.com/wvmscs/nodusretis-org/releases/latest), `latest` by
+  default, when the image is built. The build checks it as
+  [`VERIFY.md`](https://github.com/wvmscs/nodusretis-org/blob/main/VERIFY.md) of
+  NodusRetis says: the signature of `SHA256SUMS.asc` (key
+  `9934918FAC077C3D02BFFF1D405354B48708C96F`, copy in
+  `deploy/container/nodusretis-signer.pub.asc`), the SHA-256 of `NodusRetis-linux.sh`,
+  then the signature of `b2`. A failed check stops the build. `b2 --version` in the
+  container gives the version. To build with another release:
+  `--build-arg B2_RELEASE=<tag>`. A newer b2 comes with a new image: pull it and start
+  the container again. A local build with `latest` may keep an older b2 from its cache:
+  give the release's tag, or `--no-cache`.
+- **What the container does at start**: at the first start, it makes the identity of
+  the node (`b2 init`) in the volume `/data`. Then it starts the node (`b2 run`, Tor
+  embedded in b2), waits until it answers, and starts `nodus-guard agent` on it. When
+  one of the two stops, the container stops, and its restart policy starts both again.
+- **What it keeps**: the volume `/data` holds the node's identity and the data of b2.
+  Keep it: without it, a new node with a new fingerprint is made, and the apps must be
+  invited again. nodus-guard erases each request, its answer and its file from the node
+  once it has answered. It does not erase what is not a request to it: a message from
+  a node it does not serve, a message without the T3 prefix, or a file that no request
+  names. These stay in `/data` as b2 keeps them.
+
+### Start it
+
+1. Write `~/.config/nodus-guard/agent-container.env` (`umask 077` first). Each line is
+   optional:
+
+   ```sh
+   # B2_NICKNAME=nodus-guard   # name of the node, used at the first start only
+   # B2_PIN=                   # the PIN of the node, when you gave it one
+   # B2_RUN_ARGS=              # options of `b2 run`
+   # B2_START_WAIT_S=300       # longest wait for the node at start, in seconds
+   # PROVIDER_KEY=             # the key of a provider on the Internet, if you use one
+   ```
+
+2. Start it. The arguments after the image are the options of `nodus-guard agent`:
+
+   ```sh
+   podman run -d --name nodus-guard-agent --restart=always --network host \
+     -v nodus-guard-b2:/data \
+     --env-file ~/.config/nodus-guard/agent-container.env \
+     ghcr.io/wvmscs/nodus-guard:<tag>-b2 \
+     --any-client \
+     --model-url http://127.0.0.1:11434/v1 --model <text model> --no-think \
+     --vision-model <vision model>
+   ```
+
+   `--any-client` serves every B2 node that writes to the analysis node. To serve only
+   some nodes, give `--client <fingerprint>` for each one in its place. With a provider
+   on the Internet, give `--remote --api-key-env PROVIDER_KEY` and its address, as in
+   section 4. `--network host` is needed only for a model server on the same machine.
+
+3. Read the node's fingerprint: `podman exec nodus-guard-agent b2 status` (the
+   fingerprint of the node is in its output, also at the start of the log).
+
+### Invite the apps
+
+Make an invitation of the analysis node, then open it in the B2 app of each phone to
+protect (NodusRetis `docs/SERVICE-INVITATIONS.md`):
+
+```sh
+podman exec nodus-guard-agent b2 service invite --name "Analysis" --kind agent
+```
+
+The command gives a `nodusretis://` link. The node must have reached its relays first
+(some seconds to some minutes after the start, through Tor).
+
+### Update
+
+`podman pull ghcr.io/wvmscs/nodus-guard:<tag>-b2`, `podman rm -f nodus-guard-agent`,
+then the same `podman run`. The volume keeps the node: its fingerprint does not change.

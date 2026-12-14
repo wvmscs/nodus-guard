@@ -15,6 +15,7 @@ path = [
     "schema/**/*.json",
     "rustfmt.toml",
     "LICENSE",
+    "deploy/container/nodusretis-signer.pub.asc",
 ]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 William VITAL, FR (wvmscs)"
