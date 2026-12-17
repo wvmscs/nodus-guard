@@ -157,7 +157,8 @@ jobs:
             [ "$p" = "$NATIVE" ] || echo "::notice::$p was built but not started (no emulation)"
           done
       - name: Publish
-        # The same build again, from the build cache, sent to ghcr.io.
+        # The checked images, as they are, sent to ghcr.io. No new build: Docker Hub is
+        # not asked again.
         if: inputs.publish
         env:
           LATEST: ${{ inputs.latest }}
@@ -166,18 +167,13 @@ jobs:
           set -eu
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           publish() {  # publish <target> <tag> <latest tag>
-            local tags=(-t "$IMAGE:$2")
-            if [ "$LATEST" = "true" ]; then tags+=(-t "$IMAGE:$3"); fi
-            docker buildx build \
-              -f deploy/container/Containerfile \
-              --provenance=false \
-              --target "$1" \
-              --platform "$PLATFORMS" \
-              --build-arg VERSION="$TAG" \
-              --build-arg REVISION="$(git rev-parse HEAD)" \
-              --build-arg B2_RELEASE="$B2_RELEASE" \
-              --build-arg B2_RELEASE_REPO="$B2_RELEASE_REPO" \
-              "${tags[@]}" --push .
+            local names=("$IMAGE:$2")
+            if [ "$LATEST" = "true" ]; then names+=("$IMAGE:$3"); fi
+            for n in "${names[@]}"; do
+              docker tag "nodus-guard-check:$1" "$n"
+              docker push "$n"
+              docker rmi "$n" >/dev/null
+            done
             echo "Published: $IMAGE:$2" >> "$GITHUB_STEP_SUMMARY"
           }
           publish guard "$TAG" latest
@@ -189,4 +185,7 @@ jobs:
         run: |
           docker logout ghcr.io 2>/dev/null || true
           docker rmi nodus-guard-check:guard nodus-guard-check:b2 2>/dev/null || true
+          if [ -n "${IMAGE:-}" ]; then
+            docker images --format '{{.Repository}}:{{.Tag}}' "$IMAGE" | xargs -r docker rmi 2>/dev/null || true
+          fi
           docker buildx prune -f --filter until=168h >/dev/null 2>&1 || true
