@@ -7,15 +7,15 @@
 #   and the start of both, for the analysis node (T3).
 # Build from the repository root:
 #
-#   podman build -f deploy/container/Containerfile -t nodus-guard .
-#   podman build -f deploy/container/Containerfile --target b2 -t nodus-guard:b2 .
 #   docker build -f deploy/container/Containerfile -t nodus-guard .
+#   docker build -f deploy/container/Containerfile --target b2 -t nodus-guard:b2 .
+#   (podman build: the same options)
 #
 # Several architectures (no emulation: the build stage cross-compiles, the last stage
-# runs no command):
+# runs no command), with a buildx builder of the driver docker-container:
 #
-#   podman build -f deploy/container/Containerfile --platform linux/amd64,linux/arm64 \
-#     --manifest nodus-guard .
+#   docker buildx build -f deploy/container/Containerfile \
+#     --platform linux/amd64,linux/arm64 -t <registry>/nodus-guard --push .
 
 # Needs BuildKit (docker 23 or later) or buildah (podman): they give BUILDPLATFORM and
 # TARGETARCH. The images used, with a default; give another with --build-arg.
@@ -59,7 +59,8 @@ RUN set -eu; \
       export "CC_$(printf '%s' "$target" | tr '-' '_')=$arch-linux-gnu-gcc"; \
     fi; \
     cargo build --release --locked -p nodus-guard --target "$target"; \
-    cp "target/$target/release/nodus-guard" /nodus-guard
+    cp "target/$target/release/nodus-guard" /nodus-guard; \
+    rm -rf target
 
 # --- Target b2, on option: the b2 of a NodusRetis release, checked as NodusRetis says
 # (nodusretis-org, VERIFY.md): the SHA-256 of NodusRetis-linux.sh in SHA256SUMS.asc, the
