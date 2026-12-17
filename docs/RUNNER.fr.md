@@ -26,18 +26,17 @@ Un runner auto-hébergé exécute le code qu'il contrôle. Donc :
 
 Les commandes sont celles de [`RUNNER.md`](RUNNER.md), étapes 1 à 4.
 
-## Outils du workflow Container
+## Docker du workflow Container
 
-Le workflow `Container` ([`CONTAINER.fr.md`](CONTAINER.fr.md)) a besoin de podman 4 ou
-plus pour l'utilisateur du runner (sans root ; le workflow vérifie la version).
-Installez-le une fois depuis les paquets du système (`apt install podman` sous Debian 12
-ou Ubuntu 24.04 ; Ubuntu 22.04 a podman 3). L'utilisateur du runner a besoin de plages
-dans `/etc/subuid` et `/etc/subgid` (`podman info` les montre sous `idMappings`). Puis
-vérifiez sous cet utilisateur : `podman --version` et `podman info`. La construction de
-l'image télécharge son propre Rust et son compilateur croisé.
+Le workflow `Container` ([`CONTAINER.fr.md`](CONTAINER.fr.md)) utilise le Docker (sans
+root) de l'utilisateur du runner et son greffon buildx. Quand le service du runner ne
+joint aucun démon Docker, le workflow prend le socket de l'utilisateur
+`/run/user/<uid>/docker.sock`.
 
-Les images de base restent dans le stockage podman de cet utilisateur pour la
-construction suivante : environ 1,3 Go (image Rust 1,2 Go, mesuré). Supprimez-les avec
-`podman image prune -a` quand aucune construction ne tourne. À la fin de chaque
-lancement, le workflow supprime toutes les images sans nom de l'utilisateur du runner
-(`podman image prune -f`) : aucun autre workflow n'utilise podman aujourd'hui.
+Le workflow crée une fois un constructeur buildx `nodus-guard` (pilote
+`docker-container`). Ce constructeur garde un cache de construction entre les
+lancements : les images de base (image Rust 1,2 Go, mesuré) et les couches (environ 8 Mo de plus par architecture et par
+commit). À la fin de
+chaque lancement, le workflow supprime le cache de plus de 7 jours, les images qu'il a
+chargées pour sa vérification, et sa connexion à ghcr.io. `docker buildx rm nodus-guard`
+supprime le constructeur et tout son cache ; le lancement suivant le recrée.

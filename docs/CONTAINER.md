@@ -5,7 +5,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 # nodus-guard in a container
 
-This page tells how to run nodus-guard as a container (podman or docker), next to a B2
+This page tells how to run nodus-guard as a container (docker or podman), next to a B2
 node, and how to publish the image. French version: [`CONTAINER.fr.md`](CONTAINER.fr.md).
 Tool sheet: [`tools/container.md`](tools/container.md).
 
@@ -27,18 +27,18 @@ NodusRetis release, for the analysis node (T3, `agent`): see
 ## 1. Get the image
 
 ```sh
-podman pull ghcr.io/wvmscs/nodus-guard:<tag>
+docker pull ghcr.io/wvmscs/nodus-guard:<tag>
 ```
 
-With docker (BuildKit, the default since docker 23), write `docker` in place of `podman`
-in every command of this page.
+The commands of this page use docker (BuildKit, the default since docker 23). With
+podman, write `podman` in place of `docker`.
 
 Or build it from the repository root. On 4 cores, with the crates already downloaded, a
 build for one architecture took 41 s; the first build also downloads the Rust image
 (1.2 GB on disk):
 
 ```sh
-podman build -f deploy/container/Containerfile -t nodus-guard .
+docker build -f deploy/container/Containerfile -t nodus-guard .
 ```
 
 ## 2. Choose the model server
@@ -80,7 +80,7 @@ The examples listen on port 8090. Choose another port if you want.
 Model server on the same Linux machine:
 
 ```sh
-podman run -d --name nodus-guard --restart=always --network host \
+docker run -d --name nodus-guard --restart=always --network host \
   --env-file ~/.config/nodus-guard/container.env \
   ghcr.io/wvmscs/nodus-guard:<tag> \
   serve --listen [::]:8090 \
@@ -91,7 +91,7 @@ podman run -d --name nodus-guard --restart=always --network host \
 Provider on the Internet:
 
 ```sh
-podman run -d --name nodus-guard --restart=always -p 8090:8090 \
+docker run -d --name nodus-guard --restart=always -p 8090:8090 \
   --env-file ~/.config/nodus-guard/container.env \
   ghcr.io/wvmscs/nodus-guard:<tag> \
   serve --listen 0.0.0.0:8090 --remote \
@@ -108,7 +108,7 @@ Where the service listens is your choice:
   example). On a container network without IPv6, `[::]:8090` fails with « Address family
   not supported ».
 
-The container's log is kept by podman or docker on the machine. It holds dates,
+The container's log is kept by docker (or podman) on the machine. It holds dates,
 durations and states, never a content. Without a limit, it can grow: add
 `--log-opt max-size=10m` (docker), or `--log-driver journald` (podman: the limits of
 journald apply).
@@ -120,7 +120,7 @@ read-only and name it: `-v ~/my-policy.txt:/policy.txt:ro,Z` then `--policy /pol
 ## 5. Check
 
 ```sh
-podman logs nodus-guard
+docker logs nodus-guard
 . ~/.config/nodus-guard/container.env
 curl -s -H "Authorization: Bearer $B2_AI_KEY" http://[::1]:8090/v2/capabilities
 ```
@@ -145,36 +145,20 @@ Without the key, the service answers 401. Counts and durations are at `/metrics`
 
 ## 7. Start at boot, update, stop
 
-- `--restart=always` restarts the container after a failure. With docker, it also starts
-  it at boot. With rootless podman, have systemd start it: write
-  `~/.config/containers/systemd/nodus-guard.container` (Quadlet, podman 4.4 or later):
-
-  ```ini
-  [Container]
-  Image=ghcr.io/wvmscs/nodus-guard:<tag>
-  EnvironmentFile=%h/.config/nodus-guard/container.env
-  Network=host
-  Exec=serve --listen [::]:8090 --model-url http://127.0.0.1:11434/v1 --model <text model> --no-think
-
-  [Install]
-  WantedBy=default.target
-  ```
-
-  then `systemctl --user daemon-reload && systemctl --user start nodus-guard` and
-  `loginctl enable-linger $USER` (start without a login). Do not use `--restart` and
-  Quadlet together.
-- Update: `podman pull` the new tag, `podman rm -f nodus-guard`, then the same
-  `podman run` with the new tag. With Quadlet: change `Image=`, then
-  `systemctl --user restart nodus-guard`.
-- Stop: `podman stop nodus-guard`. Remove: `podman rm -f nodus-guard`.
+- With docker, `--restart=always` starts the container again after a failure, and when
+  the Docker service of its user starts (rootless Docker included). With podman, also
+  enable `podman-restart.service` (`systemctl --user enable podman-restart.service`).
+- Update: `docker pull` the new tag, `docker rm -f nodus-guard`, then the same
+  `docker run` with the new tag.
+- Stop: `docker stop nodus-guard`. Remove: `docker rm -f nodus-guard`.
 
 ## 8. Publish the image (maintainer)
 
 The workflow `Container` builds the image on the lab runner, checks that it starts, and
 publishes it to `ghcr.io/wvmscs/nodus-guard` when asked. It is started by hand only.
 
-1. On the runner's machine, install podman once (`podman --version` must answer, for
-   the runner's user).
+1. The runner uses the Docker (rootless) of its user, with buildx
+   ([`RUNNER.md`](RUNNER.md)).
 2. In GitHub: *Actions → Container → Run workflow*. Give `ref` (the commit or tag), `tag`
    (such as `0.1.0`), the architectures, and tick `publish` (and `latest` if you want).
    Tick `b2` to build and publish also the image with b2 (`<tag>-b2`, `latest-b2`), with
@@ -184,8 +168,9 @@ publishes it to `ghcr.io/wvmscs/nodus-guard` when asked. It is started by hand o
 
 Without `publish`, the workflow builds and checks only. It starts only the image of the
 runner's own architecture: the image of the other architecture is built, not started.
-After the run, no image of nodus-guard and no access token stay on the runner; the base
-images stay for the next build ([`RUNNER.md`](RUNNER.md)).
+After the run, no image of nodus-guard and no access token stay on the runner; the
+builder's cache (base images and layers) stays 7 days for the next builds
+([`RUNNER.md`](RUNNER.md)).
 
 ## 9. Option: the analysis node with b2 (T3)
 
@@ -231,7 +216,7 @@ private B2 messages, encrypted end to end: no port to open.
 2. Start it. The arguments after the image are the options of `nodus-guard agent`:
 
    ```sh
-   podman run -d --name nodus-guard-agent --restart=always --network host \
+   docker run -d --name nodus-guard-agent --restart=always --network host \
      -v nodus-guard-b2:/data \
      --env-file ~/.config/nodus-guard/agent-container.env \
      ghcr.io/wvmscs/nodus-guard:<tag>-b2 \
@@ -245,7 +230,7 @@ private B2 messages, encrypted end to end: no port to open.
    on the Internet, give `--remote --api-key-env PROVIDER_KEY` and its address, as in
    section 4. `--network host` is needed only for a model server on the same machine.
 
-3. Read the node's fingerprint: `podman exec nodus-guard-agent b2 status` (the
+3. Read the node's fingerprint: `docker exec nodus-guard-agent b2 status` (the
    fingerprint of the node is in its output, also at the start of the log).
 
 ### Invite the apps
@@ -254,7 +239,7 @@ Make an invitation of the analysis node, then open it in the B2 app of each phon
 protect (NodusRetis `docs/SERVICE-INVITATIONS.md`):
 
 ```sh
-podman exec nodus-guard-agent b2 service invite --name "Analysis" --kind agent
+docker exec nodus-guard-agent b2 service invite --name "Analysis" --kind agent
 ```
 
 The command gives a `nodusretis://` link. The node must have reached its relays first
@@ -262,5 +247,5 @@ The command gives a `nodusretis://` link. The node must have reached its relays 
 
 ### Update
 
-`podman pull ghcr.io/wvmscs/nodus-guard:<tag>-b2`, `podman rm -f nodus-guard-agent`,
-then the same `podman run`. The volume keeps the node: its fingerprint does not change.
+`docker pull ghcr.io/wvmscs/nodus-guard:<tag>-b2`, `docker rm -f nodus-guard-agent`,
+then the same `docker run`. The volume keeps the node: its fingerprint does not change.
