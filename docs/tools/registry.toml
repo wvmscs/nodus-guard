@@ -46,6 +46,15 @@ name = "xtask"
 sheet = "xtask.md"
 entries = ["xtask/src/main.rs"]
 
+[[tool]]
+name = "nodus-guard container image"
+sheet = "container.md"
+entries = [
+    "deploy/container/Containerfile",
+    "deploy/container/b2-agent-start.sh",
+    "deploy/container/nodusretis-signer.pub.asc",
+]
+
 [[throwaway]]
 entry = "probe/src/main.rs"
 reason = "Milestone 0 build probe of llama.cpp and ONNX Runtime; it only proves that they cross-compile, and goes when guard-engine builds them itself."

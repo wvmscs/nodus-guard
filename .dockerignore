@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: 2026 William VITAL, FR (wvmscs)
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# What the container build does not send (podman and docker read this file).
+target
+dist
+.git
+.github
+.claude
+scratch
+**/*.swp
+# Local settings files may hold secrets; test sets never enter a build.
+**/*.env

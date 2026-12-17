@@ -25,3 +25,19 @@ Un runner auto-hébergé exécute le code qu'il contrôle. Donc :
 ## Installation
 
 Les commandes sont celles de [`RUNNER.md`](RUNNER.md), étapes 1 à 4.
+
+## Outils du workflow Container
+
+Le workflow `Container` ([`CONTAINER.fr.md`](CONTAINER.fr.md)) a besoin de podman 4 ou
+plus pour l'utilisateur du runner (sans root ; le workflow vérifie la version).
+Installez-le une fois depuis les paquets du système (`apt install podman` sous Debian 12
+ou Ubuntu 24.04 ; Ubuntu 22.04 a podman 3). L'utilisateur du runner a besoin de plages
+dans `/etc/subuid` et `/etc/subgid` (`podman info` les montre sous `idMappings`). Puis
+vérifiez sous cet utilisateur : `podman --version` et `podman info`. La construction de
+l'image télécharge son propre Rust et son compilateur croisé.
+
+Les images de base restent dans le stockage podman de cet utilisateur pour la
+construction suivante : environ 1,3 Go (image Rust 1,2 Go, mesuré). Supprimez-les avec
+`podman image prune -a` quand aucune construction ne tourne. À la fin de chaque
+lancement, le workflow supprime toutes les images sans nom de l'utilisateur du runner
+(`podman image prune -f`) : aucun autre workflow n'utilise podman aujourd'hui.

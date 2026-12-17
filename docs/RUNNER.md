@@ -59,3 +59,18 @@ A self-hosted runner executes the code that it checks. So:
    ```
 
 4. Check: the runner shows *Idle* in *Settings → Actions → Runners*.
+
+## Tools for the workflow Container
+
+The workflow `Container` ([`CONTAINER.md`](CONTAINER.md)) needs podman 4 or later for the
+runner's user (rootless; the workflow checks the version). Install it once from the
+system's packages (`apt install podman` on Debian 12 or Ubuntu 24.04; Ubuntu 22.04 has
+podman 3). The runner's user needs ranges in `/etc/subuid` and `/etc/subgid`
+(`podman info` shows them under `idMappings`). Then check as that user:
+`podman --version` and `podman info`. The image's build downloads its own Rust and cross
+compiler.
+
+The base images stay in that user's podman storage for the next build: about 1.3 GB
+(Rust image 1.2 GB, measured). Remove them with `podman image prune -a` when no build is
+running. At the end of each run, the workflow removes every image without a name of the
+runner's user (`podman image prune -f`): no other workflow uses podman today.

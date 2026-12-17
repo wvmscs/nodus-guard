@@ -1,0 +1,162 @@
+# SPDX-FileCopyrightText: 2026 William VITAL, FR (wvmscs)
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Builds the container image of nodus-guard (deploy/container/Containerfile) on the lab
+# machine, and on option the image with b2 (tag <tag>-b2), checks them, and publishes them
+# to the GitHub Container Registry (ghcr.io) when asked. Started by hand only. Manual: docs/CONTAINER.md.
+name: Container
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Commit, branch or tag to build
+        default: main
+        required: true
+      tag:
+        description: "Image tag, such as 0.1.0 (letters, digits, '.', '_', '-')"
+        required: true
+      platforms:
+        description: Architectures of the image, comma-separated
+        default: linux/amd64,linux/arm64
+        required: true
+      publish:
+        description: Publish the image to ghcr.io (otherwise build and check only)
+        type: boolean
+        default: false
+      latest:
+        description: When published, also give the tag latest (latest-b2 for the image with b2)
+        type: boolean
+        default: false
+      b2:
+        description: Also build the image with b2 (tag <tag>-b2), for the analysis node
+        type: boolean
+        default: false
+      b2_release:
+        description: The NodusRetis release of b2 (latest, or a tag of wvmscs/nodusretis-org)
+        default: latest
+        required: true
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: container
+  cancel-in-progress: false
+
+jobs:
+  image:
+    name: Image
+    runs-on: [self-hosted, nodus-guard]
+    timeout-minutes: 60
+    env:
+      TAG: ${{ inputs.tag }}
+      PLATFORMS: ${{ inputs.platforms }}
+      WITH_B2: ${{ inputs.b2 }}
+      B2_RELEASE: ${{ inputs.b2_release }}
+      # Where the releases of b2 are (the Containerfile's default too).
+      B2_RELEASE_REPO: wvmscs/nodusretis-org
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          # The token stays out of .git/config on the lab machine.
+          persist-credentials: false
+      - name: Check the inputs and the tools
+        run: |
+          set -eu
+          if ! [[ $TAG =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
+            echo "::error::the tag is not a valid image tag"; exit 1
+          fi
+          if ! [[ $B2_RELEASE =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
+            echo "::error::b2_release is not a valid release tag"; exit 1
+          fi
+          if ! [[ $PLATFORMS =~ ^linux/(amd64|arm64)(,linux/(amd64|arm64))*$ ]]; then
+            echo "::error::platforms: give linux/amd64, linux/arm64 or both, comma-separated"; exit 1
+          fi
+          command -v podman >/dev/null || { echo "::error::podman is not installed on the runner (docs/RUNNER.md)"; exit 1; }
+          # Podman 4 or later: a build for several platforms into a manifest list.
+          major="$(podman version --format '{{.Client.Version}}' | cut -d. -f1)"
+          [ "$major" -ge 4 ] || { echo "::error::podman 4 or later is needed (docs/RUNNER.md)"; exit 1; }
+          podman --version
+          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+          echo "NATIVE=linux/$(podman info --format '{{.Host.Arch}}')" >> "$GITHUB_ENV"
+          echo "REGISTRY_AUTH_FILE=$RUNNER_TEMP/ghcr-auth.json" >> "$GITHUB_ENV"
+          # `latest` is read once here: every architecture gets the same b2, and the run
+          # says which release it took (GitHub redirects releases/latest to its tag).
+          if [ "$WITH_B2" = "true" ] && [ "$B2_RELEASE" = "latest" ]; then
+            location="$(curl -fsSI "https://github.com/$B2_RELEASE_REPO/releases/latest" | tr -d '\r' | awk 'tolower($1) == "location:" { print $2 }')"
+            release="${location##*/tag/}"
+            if ! [[ $location == */tag/* && $release =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
+              echo "::error::the latest release of $B2_RELEASE_REPO was not found"; exit 1
+            fi
+            echo "B2_RELEASE=$release" >> "$GITHUB_ENV"
+            echo "b2: release $release of $B2_RELEASE_REPO" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Build
+        run: |
+          set -eu
+          build() {  # build <target> <image name>
+            podman manifest rm "$2" 2>/dev/null || true
+            podman build -f deploy/container/Containerfile \
+              --pull=newer \
+              --target "$1" \
+              --platform "$PLATFORMS" \
+              --manifest "$2" \
+              --build-arg VERSION="$TAG" \
+              --build-arg REVISION="$(git rev-parse HEAD)" \
+              --build-arg B2_RELEASE="$B2_RELEASE" \
+              --build-arg B2_RELEASE_REPO="$B2_RELEASE_REPO" \
+              .
+          }
+          build guard "$IMAGE:$TAG"
+          if [ "$WITH_B2" = "true" ]; then build b2 "$IMAGE:$TAG-b2"; fi
+      - name: Check
+        # Only the image of the runner's own architecture can start here (no emulation).
+        run: |
+          set -eu
+          if [[ ",$PLATFORMS," != *",$NATIVE,"* ]]; then
+            echo "::warning::no image for $NATIVE: no image was started"
+            exit 0
+          fi
+          podman run --rm --platform "$NATIVE" "$IMAGE:$TAG" --version
+          podman run --rm --platform "$NATIVE" "$IMAGE:$TAG" capabilities
+          if [ "$WITH_B2" = "true" ]; then
+            podman run --rm --platform "$NATIVE" --entrypoint b2 "$IMAGE:$TAG-b2" --version
+            podman run --rm --platform "$NATIVE" "$IMAGE:$TAG-b2" --help >/dev/null
+            podman run --rm --platform "$NATIVE" --entrypoint cat "$IMAGE:$TAG-b2" /usr/share/nodus-guard/b2-version
+          fi
+          for p in ${PLATFORMS//,/ }; do
+            [ "$p" = "$NATIVE" ] || echo "::notice::$p was built but not started (no emulation)"
+          done
+      - name: Publish
+        if: inputs.publish
+        env:
+          LATEST: ${{ inputs.latest }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          printf '%s' "$GHCR_TOKEN" | podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          podman manifest push --all "$IMAGE:$TAG" "docker://$IMAGE:$TAG"
+          if [ "$LATEST" = "true" ]; then
+            podman manifest push --all "$IMAGE:$TAG" "docker://$IMAGE:latest"
+          fi
+          echo "Published: $IMAGE:$TAG" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$WITH_B2" = "true" ]; then
+            podman manifest push --all "$IMAGE:$TAG-b2" "docker://$IMAGE:$TAG-b2"
+            if [ "$LATEST" = "true" ]; then
+              podman manifest push --all "$IMAGE:$TAG-b2" "docker://$IMAGE:latest-b2"
+            fi
+            echo "Published: $IMAGE:$TAG-b2" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Clean up
+        # No access token and no image of nodus-guard stay on the lab machine. The base
+        # images stay, for the next build (docs/RUNNER.md).
+        if: always()
+        run: |
+          podman logout ghcr.io 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/ghcr-auth.json"
+          podman manifest rm "$IMAGE:$TAG" 2>/dev/null || true
+          podman manifest rm "$IMAGE:$TAG-b2" 2>/dev/null || true
+          podman image prune -f >/dev/null || true

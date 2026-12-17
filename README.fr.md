@@ -15,7 +15,8 @@ catégories par un modèle de texte sur votre machine (Ollama, llama-server…) 
 personnelles aussi par des règles, sans modèle. Les images sont vérifiées par un modèle de
 vision (`--vision-model`). Le son et la vidéo ne sont pas encore vérifiés :
 `nodus-guard screen` échoue exprès, et le nœud les garde cachés. Pour l'essayer :
-[`docs/TRY.fr.md`](docs/TRY.fr.md).
+[`docs/TRY.fr.md`](docs/TRY.fr.md). Pour le faire tourner en conteneur (podman, docker) :
+[`docs/CONTAINER.fr.md`](docs/CONTAINER.fr.md).
 
 ## Ce qu'il fera
 
