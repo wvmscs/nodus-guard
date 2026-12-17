@@ -93,10 +93,15 @@ jobs:
           echo "$security"
           [[ $security == *rootless* ]] || echo "::warning::the Docker daemon is not rootless (docs/RUNNER.md)"
           docker buildx version
-          # A builder of its own (driver docker-container): images for several
-          # architectures, and a build cache kept between runs.
-          docker buildx inspect nodus-guard >/dev/null 2>&1 \
-            || docker buildx create --name nodus-guard --driver docker-container
+          # Docker's own builder makes images for several architectures only with the
+          # containerd image store (the default of a new Docker 29, Docker Engine 29.0
+          # release notes). No other builder and no buildkit image are needed then.
+          store="$(docker info --format '{{.DriverStatus}}')"
+          echo "$store"
+          [[ $store == *io.containerd.snapshotter* ]] \
+            || { echo "::error::Docker does not use the containerd image store (docs/RUNNER.md)"; exit 1; }
+          # The builder of an earlier version of this workflow is not used any more.
+          docker buildx rm nodus-guard >/dev/null 2>&1 || true
           echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
           echo "NATIVE=linux/$(docker version --format '{{.Server.Arch}}')" >> "$GITHUB_ENV"
           # `latest` is read once here: every architecture gets the same b2, and the run
@@ -111,13 +116,13 @@ jobs:
             echo "b2: release $release of $B2_RELEASE_REPO" >> "$GITHUB_STEP_SUMMARY"
           fi
       - name: Build
-        # Every architecture asked is built (into the builder's cache); the image of the
-        # runner's own architecture is also loaded into Docker for the check.
+        # Every architecture asked is built into Docker's image store, under one name;
+        # Docker starts the one of the runner's own architecture for the check.
         run: |
           set -eu
           build() {  # build <target> <platforms> [options]
             local target="$1" platforms="$2"; shift 2
-            docker buildx build --builder nodus-guard \
+            docker buildx build \
               -f deploy/container/Containerfile \
               --pull --provenance=false \
               --target "$target" \
@@ -131,10 +136,7 @@ jobs:
           targets=(guard)
           if [ "$WITH_B2" = "true" ]; then targets+=(b2); fi
           for t in "${targets[@]}"; do
-            build "$t" "$PLATFORMS"
-            if [[ ",$PLATFORMS," == *",$NATIVE,"* ]]; then
-              build "$t" "$NATIVE" --load -t "nodus-guard-check:$t"
-            fi
+            build "$t" "$PLATFORMS" -t "nodus-guard-check:$t"
           done
       - name: Check
         # Only the image of the runner's own architecture can start here (no emulation).
@@ -155,7 +157,7 @@ jobs:
             [ "$p" = "$NATIVE" ] || echo "::notice::$p was built but not started (no emulation)"
           done
       - name: Publish
-        # The same build again, from the builder's cache, sent to ghcr.io.
+        # The same build again, from the build cache, sent to ghcr.io.
         if: inputs.publish
         env:
           LATEST: ${{ inputs.latest }}
@@ -166,7 +168,7 @@ jobs:
           publish() {  # publish <target> <tag> <latest tag>
             local tags=(-t "$IMAGE:$2")
             if [ "$LATEST" = "true" ]; then tags+=(-t "$IMAGE:$3"); fi
-            docker buildx build --builder nodus-guard \
+            docker buildx build \
               -f deploy/container/Containerfile \
               --provenance=false \
               --target "$1" \
@@ -181,10 +183,10 @@ jobs:
           publish guard "$TAG" latest
           if [ "$WITH_B2" = "true" ]; then publish b2 "$TAG-b2" latest-b2; fi
       - name: Clean up
-        # No access token and no image of nodus-guard stay on the lab machine. The
-        # builder keeps its build cache of the last 7 days (docs/RUNNER.md).
+        # No access token and no image of nodus-guard stay on the lab machine. Docker
+        # keeps the build cache of the last 7 days (docs/RUNNER.md).
         if: always()
         run: |
           docker logout ghcr.io 2>/dev/null || true
           docker rmi nodus-guard-check:guard nodus-guard-check:b2 2>/dev/null || true
-          docker buildx prune --builder nodus-guard -f --filter until=168h >/dev/null 2>&1 || true
+          docker buildx prune -f --filter until=168h >/dev/null 2>&1 || true

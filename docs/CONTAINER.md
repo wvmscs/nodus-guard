@@ -157,7 +157,7 @@ Without the key, the service answers 401. Counts and durations are at `/metrics`
 The workflow `Container` builds the image on the lab runner, checks that it starts, and
 publishes it to `ghcr.io/wvmscs/nodus-guard` when asked. It is started by hand only.
 
-1. The runner uses the Docker (rootless) of its user, with buildx
+1. The runner uses the Docker (rootless) of its user, with buildx and the containerd image store
    ([`RUNNER.md`](RUNNER.md)).
 2. In GitHub: *Actions → Container → Run workflow*. Give `ref` (the commit or tag), `tag`
    (such as `0.1.0`), the architectures, and tick `publish` (and `latest` if you want).
@@ -169,7 +169,7 @@ publishes it to `ghcr.io/wvmscs/nodus-guard` when asked. It is started by hand o
 Without `publish`, the workflow builds and checks only. It starts only the image of the
 runner's own architecture: the image of the other architecture is built, not started.
 After the run, no image of nodus-guard and no access token stay on the runner; the
-builder's cache (base images and layers) stays 7 days for the next builds
+build cache (base images and layers) stays 7 days for the next builds
 ([`RUNNER.md`](RUNNER.md)).
 
 ## 9. Option: the analysis node with b2 (T3)

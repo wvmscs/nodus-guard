@@ -12,7 +12,8 @@
 #   (podman build: the same options)
 #
 # Several architectures (no emulation: the build stage cross-compiles, the last stage
-# runs no command), with a buildx builder of the driver docker-container:
+# runs no command), with Docker's containerd image store or a buildx builder of the
+# driver docker-container:
 #
 #   docker buildx build -f deploy/container/Containerfile \
 #     --platform linux/amd64,linux/arm64 -t <registry>/nodus-guard --push .

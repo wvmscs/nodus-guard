@@ -66,9 +66,12 @@ The workflow `Container` ([`CONTAINER.md`](CONTAINER.md)) uses the Docker (rootl
 the runner's user and its buildx plugin. When the runner's service reaches no Docker
 daemon, the workflow uses the user's socket `/run/user/<uid>/docker.sock`.
 
-The workflow makes once a buildx builder `nodus-guard` (driver `docker-container`). The
-builder keeps a build cache between runs: the base images (Rust image 1.2 GB, measured)
+The workflow uses Docker's own builder (`default`). It builds for several architectures
+because Docker uses the containerd image store (`docker info -f '{{.DriverStatus}}'`
+shows `io.containerd.snapshotter.v1`); the workflow stops when it does not. To turn
+it on: `{"features": {"containerd-snapshotter": true}}` in `~/.config/docker/daemon.json`,
+then `systemctl --user restart docker` (images of the earlier store are then not shown). Docker keeps
+a build cache between runs: the base images (Rust image 1.2 GB, measured)
 and the layers (about 8 MB more per architecture and commit). At the end of each run, the workflow removes the cache older than 7
-days, the images it loaded for its check, and its ghcr.io login.
-`docker buildx rm nodus-guard` removes the builder and all its cache; the next run makes
-it again.
+days, the images it built for its check, and its ghcr.io login.
+`docker buildx prune --all` removes all the build cache.

@@ -51,11 +51,11 @@ builds, checks and publishes them (`.github/workflows/container.yml`). Criteria:
   `linux/amd64` and `linux/arm64`, a `b2_release` outside the same pattern as the tag,
   and a runner without a reachable Docker daemon or buildx (it tries the user's rootless
   socket `/run/user/<uid>/docker.sock` when `docker info` reaches no daemon; it warns
-  when the daemon is not rootless). With `b2`
+  when the daemon is not rootless), and a Docker without the containerd image store. With `b2`
   ticked and `b2_release` = `latest`, it reads once
   which tag `latest` names (redirection of `github.com/<repo>/releases/latest`) and
-  builds every architecture with that tag; the run's summary names it. It builds with its
-  own buildx builder `nodus-guard` (driver `docker-container`), and takes a newer base
+  builds every architecture with that tag; the run's summary names it. It builds with
+  Docker's own builder (containerd image store), and takes a newer base
   image when the registry has one (`--pull`). It publishes to
   `ghcr.io/<owner>/<repository>` with the run's `GITHUB_TOKEN` (`packages: write`).
 - When the container runs, `nodus-guard` chooses its inputs as
@@ -78,16 +78,18 @@ builds, checks and publishes them (`.github/workflows/container.yml`). Criteria:
   them. The start script writes nothing else.
 - Docker (or podman) keeps the container's log on the host: the lines of `nodus-guard`
   (dates, durations, states, never a content), written as they come.
-- On the runner, the buildx builder `nodus-guard` keeps a build cache between runs: the
+- On the runner, Docker keeps a build cache between runs: the
   base images (about 1.3 GB) and the layers (the build layer keeps only the program,
   about 8 MB per architecture and commit; the crates are downloaded again for each new
   commit). At the end of each
   run, also after a failure, the workflow removes the cache older than 7 days, the
-  images it loaded for its check (`nodus-guard-check:guard`, `:b2`) and its ghcr.io
+  images it built for its check (`nodus-guard-check:guard`, `:b2`, every architecture
+  asked, about 50 MB and 240 MB each), the buildx builder `nodus-guard` of an earlier
+  version of the workflow (its image `moby/buildkit` stays) and its ghcr.io
   login. That login is in `~/.docker/config.json` of the runner's user from the Publish
   step to the Clean up step; if the runner is killed in between, it stays until the
   token ends with the job.
-- The published image is built again from the builder's cache in the Publish step: it
+- The published image is built again from the build cache in the Publish step: it
   is the checked image while the base images did not change between the two steps
   (a newer base image between them would give another image).
 - A published image stays on ghcr.io under its tag until a maintainer deletes it there.
@@ -128,9 +130,9 @@ builds, checks and publishes them (`.github/workflows/container.yml`). Criteria:
 - Image `b2`: the data of `/data` are managed by b2 (NodusRetis `docs/OPERATING.md`);
   nothing in the image purges them. What nodus-guard does not erase (see above) grows
   without a limit set here. Removing the volume removes the node and its fingerprint.
-- On the runner, the builder's cache keeps what the last 7 days of runs used, and grows
-  with each new base image within that time. `docker buildx rm nodus-guard` removes the
-  builder and all its cache ([`RUNNER.md`](../RUNNER.md)).
+- On the runner, the build cache keeps what the last 7 days of runs used, and grows
+  with each new base image within that time. `docker buildx prune --all` removes all
+  the build cache ([`RUNNER.md`](../RUNNER.md)).
 - Published images: one per tag, never deduplicated across tags by the workflow (the
   registry shares identical layers). Delete old tags in *Packages → nodus-guard →
   versions*.
