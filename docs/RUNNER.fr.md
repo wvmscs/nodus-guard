@@ -33,10 +33,14 @@ root) de l'utilisateur du runner et son greffon buildx. Quand le service du runn
 joint aucun démon Docker, le workflow prend le socket de l'utilisateur
 `/run/user/<uid>/docker.sock`.
 
-Le workflow crée une fois un constructeur buildx `nodus-guard` (pilote
-`docker-container`). Ce constructeur garde un cache de construction entre les
+Le workflow utilise le constructeur propre à Docker (`default`). Il construit pour
+plusieurs architectures parce que Docker utilise le stockage d'images containerd
+(`docker info -f '{{.DriverStatus}}'` affiche `io.containerd.snapshotter.v1`) ; le
+workflow s'arrête sinon. Pour l'activer : `{"features": {"containerd-snapshotter": true}}`
+dans `~/.config/docker/daemon.json`, puis `systemctl --user restart docker` (les images de
+l'ancien stockage ne sont alors plus visibles). Docker garde un cache de construction entre les
 lancements : les images de base (image Rust 1,2 Go, mesuré) et les couches (environ 8 Mo de plus par architecture et par
 commit). À la fin de
 chaque lancement, le workflow supprime le cache de plus de 7 jours, les images qu'il a
-chargées pour sa vérification, et sa connexion à ghcr.io. `docker buildx rm nodus-guard`
-supprime le constructeur et tout son cache ; le lancement suivant le recrée.
+construites pour sa vérification, et sa connexion à ghcr.io. `docker buildx prune --all`
+supprime tout le cache de construction.

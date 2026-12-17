@@ -161,7 +161,7 @@ Le workflow `Container` construit l'image sur le runner du labo, vérifie qu'ell
 et la publie sur `ghcr.io/wvmscs/nodus-guard` quand on le demande. Il se lance à la main
 seulement.
 
-1. Le runner utilise le Docker (sans root) de son utilisateur, avec buildx
+1. Le runner utilise le Docker (sans root) de son utilisateur, avec buildx et le stockage d'images containerd
    ([`RUNNER.fr.md`](RUNNER.fr.md)).
 2. Dans GitHub : *Actions → Container → Run workflow*. Donnez `ref` (le commit ou le
    tag), `tag` (par exemple `0.1.0`), les architectures, et cochez `publish` (et `latest`
@@ -174,7 +174,7 @@ seulement.
 Sans `publish`, le workflow construit et vérifie seulement. Il ne démarre que l'image de
 l'architecture du runner : l'image de l'autre architecture est construite, pas démarrée.
 Après le lancement, aucune image de nodus-guard et aucun jeton d'accès ne restent sur le
-runner ; le cache du constructeur (images de base et couches) reste 7 jours pour les
+runner ; le cache de construction (images de base et couches) reste 7 jours pour les
 constructions suivantes ([`RUNNER.fr.md`](RUNNER.fr.md)).
 
 ## 9. Option : le nœud d'analyse avec b2 (T3)
