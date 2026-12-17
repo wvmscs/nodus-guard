@@ -89,9 +89,8 @@ builds, checks and publishes them (`.github/workflows/container.yml`). Criteria:
   login. That login is in `~/.docker/config.json` of the runner's user from the Publish
   step to the Clean up step; if the runner is killed in between, it stays until the
   token ends with the job.
-- The published image is built again from the build cache in the Publish step: it
-  is the checked image while the base images did not change between the two steps
-  (a newer base image between them would give another image).
+- The Publish step sends the checked image itself (`docker tag`, `docker push`): no
+  new build, and no request to Docker Hub.
 - A published image stays on ghcr.io under its tag until a maintainer deletes it there.
   The tag `latest` moves only when a run asks for it.
 
