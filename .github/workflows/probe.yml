@@ -34,14 +34,14 @@ jobs:
     env:
       CARGO_TERM_COLOR: always
       CARGO_TARGET_AARCH64_PC_WINDOWS_GNULLVM_RUSTFLAGS: "-C link-arg=-lunwind"
-      # Outside the checkout: kept between runs (llama.cpp builds once), and out of reach
-      # of `reuse lint` in T0.
-      CARGO_TARGET_DIR: /home/ouroboros/.cache/nodus-guard-probe-target
     steps:
       - uses: actions/checkout@v4
       - name: Tools
         run: |
           export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+          # Outside the checkout: kept between runs (llama.cpp builds once), and out of reach
+          # of `reuse lint` in T0. Set here: `env` above does not read $HOME.
+          echo "CARGO_TARGET_DIR=$HOME/.cache/nodus-guard-probe-target" >> "$GITHUB_ENV"
           rustc --version; zig version; cargo-zigbuild --version; cmake --version | head -1
           rustup target add ${{ matrix.target }}
           clang --version | head -1 || true
