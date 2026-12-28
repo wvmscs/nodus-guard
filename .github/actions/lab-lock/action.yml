@@ -1,0 +1,40 @@
+# SPDX-FileCopyrightText: 2026 William VITAL, FR (wvmscs)
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# The lab lock: one heavy job at a time on the lab machine, whatever the repository. The
+# runners of several repositories share that machine. A build, a container image or a model
+# trial uses every processor core and the build disk: two at once go no faster and fill the
+# disk. Every workflow of the machine takes the same lock file with `flock` (util-linux).
+#
+# The step waits for the lock, then a process holds it until the end of the job. The runner
+# stops that process when the job ends ("Cleaning up orphan processes"), so the lock is free
+# again even after a failure or a cancellation. The holder also stops by itself after
+# `minutes`, the job's own time limit.
+#
+# Settings: LAB_LOCK (runner environment) = the lock file; default ~/.cache/lab-run.lock.
+name: Lab lock
+description: Wait for the lab lock, then hold it until the end of the job.
+inputs:
+  minutes:
+    description: The job's timeout-minutes; the lock is released after it at the latest.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Lab lock
+      shell: bash
+      env:
+        MINUTES: ${{ inputs.minutes }}
+      run: |
+        set -euo pipefail
+        [[ "$MINUTES" =~ ^[0-9]+$ ]] || { echo "::error::minutes: a whole number is expected"; exit 1; }
+        lock="${LAB_LOCK:-$HOME/.cache/lab-run.lock}"
+        mkdir -p "$(dirname "$lock")"
+        ready="$(mktemp -u)"
+        mkfifo "$ready"
+        echo "waiting for the lab lock ($lock)"
+        nohup bash -c 'exec 9>"$1"; flock 9; echo taken >"$2"; exec sleep "$3"' \
+          lab-lock "$lock" "$ready" "$((MINUTES * 60))" >/dev/null 2>&1 &
+        read -r _ <"$ready"
+        rm -f "$ready"
+        echo "lab lock taken; released at the end of the job"

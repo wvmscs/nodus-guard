@@ -64,6 +64,10 @@ jobs:
           ref: ${{ inputs.ref }}
           # The token stays out of .git/config on the lab machine.
           persist-credentials: false
+      # One heavy job at a time on the lab machine, whatever the repository (docs/RUNNER.md).
+      - uses: ./.github/actions/lab-lock
+        with:
+          minutes: "60"
       - name: Check the inputs and the tools
         run: |
           set -eu

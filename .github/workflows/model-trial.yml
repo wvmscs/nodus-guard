@@ -51,6 +51,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.ref }}
+      # One heavy job at a time on the lab machine, whatever the repository (docs/RUNNER.md).
+      - uses: ./.github/actions/lab-lock
+        with:
+          minutes: "30"
       - name: Test against the model
         env:
           REQUIRED: ${{ matrix.required && '1' || '' }}

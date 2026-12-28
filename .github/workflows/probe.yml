@@ -39,6 +39,10 @@ jobs:
       CARGO_TARGET_DIR: /home/ouroboros/.cache/nodus-guard-probe-target
     steps:
       - uses: actions/checkout@v4
+      # One heavy job at a time on the lab machine, whatever the repository (docs/RUNNER.md).
+      - uses: ./.github/actions/lab-lock
+        with:
+          minutes: "60"
       - name: Tools
         run: |
           export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"

@@ -36,6 +36,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.ref }}
+      # One heavy job at a time on the lab machine, whatever the repository (docs/RUNNER.md).
+      - uses: ./.github/actions/lab-lock
+        with:
+          minutes: "60"
       - name: T0
         # The runner's service does not read the login profile: cargo sits in ~/.cargo/bin,
         # reuse in ~/.local/bin.
@@ -55,6 +59,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.ref }}
+      # One heavy job at a time on the lab machine, whatever the repository (docs/RUNNER.md).
+      - uses: ./.github/actions/lab-lock
+        with:
+          minutes: "60"
       - name: Builds
         env:
           TARGETS: ${{ inputs.build }}

@@ -22,6 +22,18 @@ Un runner auto-hébergé exécute le code qu'il contrôle. Donc :
    collaborators**.
 3. L'utilisateur du runner ne détient aucun secret inutile.
 
+## Un seul travail lourd à la fois
+
+La machine du labo fait aussi tourner les runners d'autres dépôts. Une compilation, une
+image de conteneur ou un essai de modèle prend tous les cœurs et le disque des compilations.
+Chaque travail lourd prend donc d'abord le verrou du labo (`.github/actions/lab-lock`) : un
+fichier verrouillé par `flock`, commun aux workflows de tous les dépôts de la machine. Un
+travail attend le verrou, le garde jusqu'à sa fin, et le runner le libère à la fin du
+travail, même après un échec. L'attente compte dans le `timeout-minutes` du travail. Le
+workflow en lecture seule `Bitchat sample` ne prend pas de verrou. `LAB_LOCK` dans
+l'environnement du runner désigne le fichier ; par défaut `~/.cache/lab-run.lock`, le
+fichier des autres dépôts.
+
 ## Installation
 
 Les commandes sont celles de [`RUNNER.md`](RUNNER.md), étapes 1 à 4.

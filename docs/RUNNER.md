@@ -21,6 +21,17 @@ A self-hosted runner executes the code that it checks. So:
    collaborators": **Require approval for all outside collaborators**.
 3. The runner's user holds no secret it does not need.
 
+## One heavy job at a time
+
+The lab machine also runs the runners of other repositories. A build, a container image or
+a model trial uses every processor core and the build disk. So every heavy job takes the
+lab lock first (`.github/actions/lab-lock`): a file locked with `flock`, shared by the
+workflows of every repository on the machine. A job waits for the lock, holds it until its
+end, and the runner frees it when the job ends, even after a failure. The wait counts in
+the job's `timeout-minutes`. The read-only workflow `Bitchat sample` takes no lock.
+`LAB_LOCK` in the runner's environment sets the lock file; the default is
+`~/.cache/lab-run.lock`, the file the other repositories use.
+
 ## Setting it up
 
 1. In GitHub: *nodus-guard → Settings → Actions → Runners → New self-hosted runner*,
