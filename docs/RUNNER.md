@@ -29,8 +29,15 @@ lab lock first (`.github/actions/lab-lock`): a file locked with `flock`, shared 
 workflows of every repository on the machine. A job waits for the lock, holds it until its
 end, and the runner frees it when the job ends, even after a failure. The wait counts in
 the job's `timeout-minutes`. The read-only workflow `Bitchat sample` takes no lock.
-`LAB_LOCK` in the runner's environment sets the lock file; the default is
-`~/.cache/lab-run.lock`, the file the other repositories use.
+The job fails if the lock cannot be taken. `flock` does not keep the order of the
+requests.
+
+The lock file is `~/.cache/lab-run.lock` by default, the file the other repositories use.
+That default is one file for all the runners only when they all run as the same user. If
+they run as different users, set `LAB_LOCK` to one path that every runner can read, with
+the same value for every runner of the machine, in the runner's `.env` file (next to
+`run.sh`), for example `LAB_LOCK=/srv/lab/lab-run.lock`. A test in `xtask` checks that
+every heavy job takes the lock for its whole `timeout-minutes`.
 
 ## Setting it up
 

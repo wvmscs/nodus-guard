@@ -14,7 +14,8 @@ The repository it lives in, found from its own place (`xtask/`). `qualif build` 
 targets from `--targets` (default `linux,windows`). `tools` reads
 `docs/tools/criteria.toml` and `docs/tools/registry.toml`. The tests of T0 also read
 `.github/workflows/*.yml`: each workflow must run on the self-hosted runner and start by
-hand only. The workflow `Qualification` on the lab runner runs `qualif test` when it is
+hand only, and each job of a heavy workflow must take the lab lock for its whole
+`timeout-minutes` (`READ_ONLY_WORKFLOWS` lists the workflows without it). The workflow `Qualification` on the lab runner runs `qualif test` when it is
 started by hand, once a pull request is complete. Its inputs: `ref` (the commit or branch
 to qualify) and `build` (targets; when it is not empty, `qualif build` also runs).
 

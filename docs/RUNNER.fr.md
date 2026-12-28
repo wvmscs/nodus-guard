@@ -30,9 +30,15 @@ Chaque travail lourd prend donc d'abord le verrou du labo (`.github/actions/lab-
 fichier verrouillé par `flock`, commun aux workflows de tous les dépôts de la machine. Un
 travail attend le verrou, le garde jusqu'à sa fin, et le runner le libère à la fin du
 travail, même après un échec. L'attente compte dans le `timeout-minutes` du travail. Le
-workflow en lecture seule `Bitchat sample` ne prend pas de verrou. `LAB_LOCK` dans
-l'environnement du runner désigne le fichier ; par défaut `~/.cache/lab-run.lock`, le
-fichier des autres dépôts.
+workflow en lecture seule `Bitchat sample` ne prend pas de verrou. Le travail échoue si le
+verrou ne peut pas être pris. `flock` ne garde pas l'ordre des demandes.
+
+Le fichier de verrou est par défaut `~/.cache/lab-run.lock`, celui des autres dépôts. Ce
+défaut désigne un seul fichier pour tous les runners seulement s'ils tournent tous sous le
+même utilisateur. Sinon, régler `LAB_LOCK` sur un chemin lisible par chaque runner, avec la
+même valeur pour tous les runners de la machine, dans le fichier `.env` du runner (à côté
+de `run.sh`), par exemple `LAB_LOCK=/srv/lab/lab-run.lock`. Un test de `xtask` vérifie que
+chaque travail lourd prend le verrou pour tout son `timeout-minutes`.
 
 ## Installation
 

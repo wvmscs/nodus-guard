@@ -440,6 +440,45 @@ mod tests {
         assert!(qualif.contains("\n          cargo xtask qualif test\n"));
     }
 
+    /// Workflows that only read on the lab machine: they take no lab lock.
+    const READ_ONLY_WORKFLOWS: [&str; 1] = ["bitchat-sample.yml"];
+
+    /// Every job of a heavy workflow takes the lab lock (`.github/actions/lab-lock`), and
+    /// holds it for the job's own time limit: `minutes` equals `timeout-minutes`.
+    #[test]
+    fn heavy_jobs_take_the_lab_lock() {
+        let dir = root().join(".github/workflows");
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            let text = std::fs::read_to_string(&path).unwrap();
+            let lines: Vec<&str> = text.lines().map(str::trim).collect();
+            let jobs = lines.iter().filter(|l| l.starts_with("runs-on:")).count();
+            let locks = lines
+                .iter()
+                .filter(|l| **l == "- uses: ./.github/actions/lab-lock")
+                .count();
+            if READ_ONLY_WORKFLOWS.contains(&name.as_str()) {
+                assert_eq!(locks, 0, "{name}: a read-only workflow takes no lab lock");
+                continue;
+            }
+            assert_eq!(locks, jobs, "{name}: every job must take the lab lock");
+            let mut timeout = None;
+            for l in &lines {
+                if let Some(v) = l.strip_prefix("timeout-minutes:") {
+                    timeout = Some(v.trim().to_string());
+                }
+                if let Some(v) = l.strip_prefix("minutes:") {
+                    assert_eq!(
+                        Some(v.trim().trim_matches('"').to_string()),
+                        timeout,
+                        "{name}: the lab lock's minutes must equal the job's timeout-minutes"
+                    );
+                }
+            }
+        }
+    }
+
     /// Every workflow is started by hand only (`workflow_dispatch`), never by a pull
     /// request, a push or a schedule: the repository is public and the self-hosted runner
     /// executes the code it checks.

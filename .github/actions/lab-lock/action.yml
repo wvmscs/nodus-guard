@@ -6,12 +6,18 @@
 # trial uses every processor core and the build disk: two at once go no faster and fill the
 # disk. Every workflow of the machine takes the same lock file with `flock` (util-linux).
 #
-# The step waits for the lock, then a process holds it until the end of the job. The runner
-# stops that process when the job ends ("Cleaning up orphan processes"), so the lock is free
-# again even after a failure or a cancellation. The holder also stops by itself after
-# `minutes`, the job's own time limit.
+# The step waits for the lock, then a process holds it until the end of the job. The step
+# fails if the lock cannot be taken (no file and no writable folder, no flock). The runner
+# stops the holder when the job ends, so the lock is free again even after a failure or a
+# cancellation: actions/runner, src/Runner.Worker/JobExtension.cs ("Cleaning up orphan
+# processes": every process that carries the job's RUNNER_TRACKING_ID), read on 28/12/2026
+# on the main branch. The holder also stops by itself after `minutes`, the job's own time
+# limit. flock does not keep the order of the requests.
 #
-# Settings: LAB_LOCK (runner environment) = the lock file; default ~/.cache/lab-run.lock.
+# Settings: LAB_LOCK (runner environment, for example the runner's .env file) = the lock
+# file; default ~/.cache/lab-run.lock. The default is one file for every runner only when
+# all the runners of the machine run as the same user. Otherwise set LAB_LOCK, with the
+# same value, for every runner of the machine.
 name: Lab lock
 description: Wait for the lab lock, then hold it until the end of the job.
 inputs:
@@ -29,12 +35,22 @@ runs:
         set -euo pipefail
         [[ "$MINUTES" =~ ^[0-9]+$ ]] || { echo "::error::minutes: a whole number is expected"; exit 1; }
         lock="${LAB_LOCK:-$HOME/.cache/lab-run.lock}"
-        mkdir -p "$(dirname "$lock")"
-        ready="$(mktemp -u)"
-        mkfifo "$ready"
+        seconds=$((MINUTES * 60))
+        mkdir -p "$(dirname "$lock")" 2>/dev/null || true
+        d="$(mktemp -d)"
+        trap 'rm -rf "$d"' EXIT
+        mkfifo "$d/ready"
+        # Opened for reading and writing: the open does not wait for a writer.
+        exec 8<>"$d/ready"
         echo "waiting for the lab lock ($lock)"
-        nohup bash -c 'exec 9>"$1"; flock 9; echo taken >"$2"; exec sleep "$3"' \
-          lab-lock "$lock" "$ready" "$((MINUTES * 60))" >/dev/null 2>&1 &
-        read -r _ <"$ready"
-        rm -f "$ready"
+        nohup bash -c '{ [ -e "$1" ] || : >>"$1"; } && exec 9<"$1" && flock 9 \
+          && { echo taken >"$2"; exec sleep "$3"; }; echo failed >"$2"' \
+          lab-lock "$lock" "$d/ready" "$seconds" >/dev/null 2>&1 &
+        holder=$!
+        state=""
+        until read -r -t 5 state <&8; do
+          kill -0 "$holder" 2>/dev/null || break
+        done
+        exec 8<&-
+        [[ "$state" == taken ]] || { echo "::error::lab lock not taken ($lock): the file must exist or its folder be writable, and flock must be installed"; exit 1; }
         echo "lab lock taken; released at the end of the job"
