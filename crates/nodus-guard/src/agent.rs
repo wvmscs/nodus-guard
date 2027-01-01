@@ -398,13 +398,15 @@ impl Agent {
         );
     }
 
-    /// A whole line of the dialogue (`ids`: its messages): a `hello` of a node that may
-    /// ask gets `welcome`, so that its app stops saying `hello`. Every dialogue line is
-    /// erased, as the `welcome` (unless `--keep-messages`). The analysis node has nothing
-    /// else to say in the dialogue: any other line, or a line of a node not listed, is
-    /// only erased.
+    /// A whole line of the dialogue (`ids`: its messages): a `hello` gets `welcome`, so
+    /// that its app stops saying `hello`. Every node gets it, also a node not listed:
+    /// `welcome` admits to the dialogue only, and the T3 requests of a node not listed
+    /// stay ignored. Without it, the app of a node not listed says `hello` again and
+    /// again (it ignores a refusal of an agent: B2 0.34, `b2_app_node::agent::keep`). Every dialogue line is erased, as the
+    /// `welcome` (unless `--keep-messages`). The analysis node has nothing else to say
+    /// in the dialogue: any other line is only erased.
     fn dialogue(&self, from: &str, line: &str, mut ids: Vec<String>) {
-        if self.clients.allows(from) && is_hello(line) {
+        if is_hello(line) {
             match self
                 .b2
                 .call("b2_private", json!({"to": from, "text": welcome()}))
@@ -815,15 +817,25 @@ mod tests {
     }
 
     #[test]
-    fn a_hello_of_a_node_not_listed_is_only_erased() {
+    fn a_node_not_listed_gets_welcome_but_no_analysis() {
         let b2 = Arc::new(FakeB2::default());
         let a = agent(b2.clone(), Clients::Listed(vec![FP.into()]));
         let other = "ff".repeat(32);
         assert!(a.event(&message(&other, "h", &hello())).is_none());
-        let calls = b2.calls.lock().unwrap();
-        assert_eq!(calls.len(), 1);
-        assert_eq!(calls[0].0, "b2_delete_messages");
-        assert_eq!(calls[0].1["ids"], json!(["h"]));
+        {
+            let calls = b2.calls.lock().unwrap();
+            assert_eq!(calls.len(), 2);
+            assert_eq!(
+                (calls[0].0.as_str(), &calls[0].1["to"]),
+                ("b2_private", &json!(other))
+            );
+            assert_eq!(calls[1].1["ids"], json!(["h", "out1"]));
+        }
+        let req = format!(
+            "{PREFIX}{}",
+            json!({"version": 2, "type": "ai.capabilities", "id": "c"})
+        );
+        assert!(a.event(&message(&other, "r", &req)).is_none());
     }
 
     #[test]

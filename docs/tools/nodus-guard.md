@@ -53,10 +53,14 @@ running all the time (transport T2, HTTP); `agent` is the same service behind a 
   nodes listed with `--client` (or any node with `--any-client`; the others are
   ignored), and the files those nodes send (kept as names for 10 minutes, waited for
   30 s by their request). It also reads the dialogue lines (`b2-dialog/1`, whole or in
-  numbered parts, of any node): a `hello` of a node it serves gets `welcome`; every
-  dialogue line and the `welcome` are erased at once (unless `--keep-messages`). The app
-  that accepted the invitation of the analysis node says `hello` again and again (B2:
-  `HELLO_AGAIN`) until it gets `welcome`. Requests up to 64 KiB (numbered parts and pieces alike; a longer one is dropped),
+  numbered parts, of any node): every `hello` gets `welcome`, also the `hello` of a node
+  not listed; every dialogue line and the `welcome` are erased at once (unless
+  `--keep-messages`). The app that accepted the invitation of the analysis node says
+  `hello` again and again (B2: `HELLO_AGAIN`) until it gets `welcome`, and it ignores a
+  refusal of an agent (B2 0.34: `b2_app_node::agent::keep`). Limit: `welcome` admits to the dialogue only. The admin of a node
+  not listed can choose the analysis node in the screening settings; its requests are
+  then ignored, the node waits until its `timeout_s` (120 s by default in B2 0.34: `b2_guard` `default_agent_timeout`) and the content
+  stays hidden ("not analysed"). Requests up to 64 KiB (numbered parts and pieces alike; a longer one is dropped),
   parts and file names kept 10 minutes at most (checked at each event and at least once
   a minute); at most
   `--max-parallel` at work, the others in the queue of `--queue` places (one per B2
@@ -108,7 +112,7 @@ duration), and one for each of these cases, without content or fingerprint: a re
 of a node not listed, a message of unknown type, an answer not sent, messages not
 erased (with the cause given by `b2 mcp`), a `welcome` sent (`dialogue hello, welcome
 sent`), a `welcome` not sent (`welcome not sent`, with the cause). A dialogue line that
-gets no `welcome` (a node not listed, another kind) is erased without a journal line. The standard error of `b2 mcp` goes to the
+is not a `hello` is erased without a journal line. The standard error of `b2 mcp` goes to the
 same journal: it is the B2 node's own log, outside nodus-guard (see the NodusRetis
 documentation). No `/metrics` yet.
 
@@ -177,11 +181,10 @@ cascade step, load, memory, cloud calls and cost; never a content), see
   (a file received in a private B2 conversation is 1 MiB at most: NodusRetis
   `docs/mcp/interface.md` §8.5; so about 64 MiB at most, computed). Network: B2 messages of 255 bytes at most,
   about 1 per 200 bytes of request or answer, and the file through B2. Dialogue: one
-  `welcome` (one B2 message of 31 bytes) and one `b2_delete_messages` call per `hello`
-  of a served node, usually once per app that accepts the invitation. An app that gets
-  no `welcome` (a node not listed, or a `welcome` not sent) says `hello` again at each
-  `HELLO_AGAIN` of B2 (60 s in B2 0.34): one erased message per minute and per such
-  node, with no end. Processor: one call of `b2_events` per minute when idle.
+  `welcome` (one B2 message of 31 bytes) and one `b2_delete_messages` call per `hello`,
+  usually once per app that accepts the invitation, listed or not. An app whose
+  `welcome` was not sent says `hello` again at each `HELLO_AGAIN` of B2 (60 s in B2
+  0.34) until one is sent. Processor: one call of `b2_events` per minute when idle.
 - Keep `--model-timeout-s` under the node's `timeout_s`; a timeout means "not analysed".
 - Keep `--queue-wait-s` under the node's wait minus the duration of one request (for
   example 20 s with images of about 6 s and a node that waits 30 s); else a request

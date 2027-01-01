@@ -40,10 +40,11 @@ not yet). How to try it: [`docs/TRY.md`](../../docs/TRY.md).
   does (one place per B2 node), takes the file a request names
   (`b2_file`), answers through the same service as T2, in parts of at most 255 bytes,
   then erases the request, the answer and the received file from the node (unless
-  `--keep-messages`; the file needs B2 0.33 or later). It answers `welcome` to the
-  `hello` (`b2-dialog/1`) of a node it serves, so that the app that accepted its
+  `--keep-messages`; the file needs B2 0.33 or later). It answers `welcome` to every
+  `hello` (`b2-dialog/1`), also of a node not listed, so that the app that accepted its
   invitation stops saying `hello` again and again, and erases every dialogue line
-  (unless `--keep-messages`).
+  (unless `--keep-messages`). `welcome` admits to the dialogue only: the requests of a
+  node not listed stay ignored.
 - `nodus-guard capabilities`: the capabilities (version 2): the categories checked on a
   text, the models, the functions, the languages tried (`--languages`), `remote`. Same
   options as `screen`.
