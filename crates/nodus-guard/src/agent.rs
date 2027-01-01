@@ -29,6 +29,20 @@ use crate::serve::Service;
 /// The start of a T3 message (B2: `b2_guard::v2::PREFIX`).
 pub const PREFIX: &str = "b2-ai/2 ";
 
+/// The start of a line of the dialogue between an app and a service (B2 0.34:
+/// `b2_app_core::dialog_wire::PREFIX`; format in nodus-changements
+/// `docs/dialogue-interface.md`). The app that accepted the invitation of the analysis
+/// node says `hello` with it, again and again while the node is in reach (B2:
+/// `b2_app_node::agent::HELLO_AGAIN`), until the node says `welcome`. A long line comes
+/// in numbered parts, as a T3 request.
+pub const DIALOG: &str = "b2-dialog/1 ";
+
+/// The answer to a `hello`: the app stops saying `hello`. No `service` field: the app
+/// keeps the name that the invitation gave.
+fn welcome() -> String {
+    format!("{DIALOG}{}", json!({"kind": "welcome"}))
+}
+
 /// A message that fits in one B2 private message (255 bytes of text at most); a longer
 /// one goes in numbered parts of [`PART_MAX`] bytes, as B2 does.
 const WHOLE_MAX: usize = 250;
@@ -95,15 +109,31 @@ struct Numbered {
     at: Instant,
 }
 
-/// Puts a request back together: numbered parts in any order, or a line that B2 cut
-/// into pieces arriving in order (B2: `dialog::Joiner`).
-#[derive(Default)]
+/// Puts a line back together: numbered parts in any order, or a line that B2 cut
+/// into pieces arriving in order (B2: `dialog::Joiner`). The lines start with `prefix`:
+/// [`PREFIX`] for the T3 requests, [`DIALOG`] for the dialogue.
 pub struct Joiner {
+    prefix: &'static str,
     pieces: HashMap<String, (String, Vec<String>, Instant)>,
     numbered: HashMap<(String, String), Numbered>,
 }
 
+impl Default for Joiner {
+    fn default() -> Joiner {
+        Joiner::with_prefix(PREFIX)
+    }
+}
+
 impl Joiner {
+    /// A joiner of the lines that start with `prefix`.
+    pub fn with_prefix(prefix: &'static str) -> Joiner {
+        Joiner {
+            prefix,
+            pieces: HashMap::new(),
+            numbered: HashMap::new(),
+        }
+    }
+
     /// Drops what waited longer than [`TTL`]; gives the IDs of their messages, to erase.
     pub fn purge(&mut self) -> Vec<String> {
         let mut gone = Vec::new();
@@ -126,10 +156,11 @@ impl Joiner {
 
     /// The whole line and the IDs of its messages, once its last part has come.
     pub fn push(&mut self, peer: &str, msg_id: &str, text: &str) -> Option<(String, Vec<String>)> {
-        if let Some(head) = text.strip_prefix(PREFIX).and_then(|t| t.strip_prefix('#')) {
+        let prefix = self.prefix;
+        if let Some(head) = text.strip_prefix(prefix).and_then(|t| t.strip_prefix('#')) {
             return self.push_part(peer, msg_id, head);
         }
-        let (line, mut ids) = if text.trim_start().starts_with(PREFIX.trim_end()) {
+        let (line, mut ids) = if text.trim_start().starts_with(prefix.trim_end()) {
             (text.to_string(), Vec::new())
         } else {
             let (mut line, ids, _) = self.pieces.remove(peer)?;
@@ -139,7 +170,7 @@ impl Joiner {
         ids.push(msg_id.to_string());
         let done = line
             .trim()
-            .strip_prefix(PREFIX.trim_end())
+            .strip_prefix(prefix.trim_end())
             .is_some_and(|j| serde_json::from_str::<Value>(j.trim()).is_ok());
         if done {
             self.pieces.remove(peer);
@@ -181,7 +212,7 @@ impl Joiner {
             return None;
         }
         let e = self.numbered.remove(&key)?;
-        let line = format!("{PREFIX}{}", e.got.into_values().collect::<String>());
+        let line = format!("{}{}", self.prefix, e.got.into_values().collect::<String>());
         Some((line, e.ids))
     }
 }
@@ -214,6 +245,7 @@ pub struct Agent {
     clients: Clients,
     keep: bool,
     joiner: Mutex<Joiner>,
+    dialog: Mutex<Joiner>,
     files: Mutex<HashMap<(String, String), File>>,
     queued: AtomicUsize,
 }
@@ -226,6 +258,7 @@ impl Agent {
             clients,
             keep,
             joiner: Mutex::default(),
+            dialog: Mutex::new(Joiner::with_prefix(DIALOG)),
             files: Mutex::default(),
             queued: AtomicUsize::new(0),
         }
@@ -281,6 +314,14 @@ impl Agent {
             }
             "message" => {
                 let text = e.get("text")?.as_str()?;
+                if text.trim_start().starts_with(DIALOG.trim_end())
+                    || self.dialog.lock().ok()?.pieces.contains_key(&from)
+                {
+                    let msg_id = e.get("msg_id").and_then(Value::as_str).unwrap_or("");
+                    let (line, ids) = self.dialog.lock().ok()?.push(&from, msg_id, text)?;
+                    self.dialogue(&from, &line, ids);
+                    return None;
+                }
                 if !text.trim_start().starts_with(PREFIX.trim_end())
                     && !self.joiner.lock().ok()?.pieces.contains_key(&from)
                 {
@@ -357,6 +398,30 @@ impl Agent {
         );
     }
 
+    /// A whole line of the dialogue (`ids`: its messages): a `hello` of a node that may
+    /// ask gets `welcome`, so that its app stops saying `hello`. Every dialogue line is
+    /// erased, as the `welcome` (unless `--keep-messages`). The analysis node has nothing
+    /// else to say in the dialogue: any other line, or a line of a node not listed, is
+    /// only erased.
+    fn dialogue(&self, from: &str, line: &str, mut ids: Vec<String>) {
+        if self.clients.allows(from) && is_hello(line) {
+            match self
+                .b2
+                .call("b2_private", json!({"to": from, "text": welcome()}))
+            {
+                Ok(r) => {
+                    if let Some(id) = result(&r).get("msg_id").and_then(Value::as_str) {
+                        ids.push(id.to_string());
+                    }
+                    eprintln!("nodus-guard: dialogue hello, welcome sent");
+                }
+                Err(e) => eprintln!("nodus-guard: welcome not sent: {e}"),
+            }
+        }
+        ids.retain(|i| !i.is_empty());
+        self.erase(ids);
+    }
+
     /// Erases messages from the node, unless `--keep-messages`.
     fn erase(&self, ids: Vec<String>) {
         if self.keep || ids.is_empty() {
@@ -383,11 +448,17 @@ impl Agent {
         if let Ok(mut f) = self.files.lock() {
             f.retain(|_, f| f.at.elapsed() < TTL);
         }
-        let gone = self
+        let mut gone = self
             .joiner
             .lock()
             .map(|mut j| j.purge())
             .unwrap_or_default();
+        gone.extend(
+            self.dialog
+                .lock()
+                .map(|mut j| j.purge())
+                .unwrap_or_default(),
+        );
         self.erase(gone);
     }
 
@@ -466,6 +537,19 @@ fn decode(line: &str) -> Option<(String, Value)> {
     let v: Value = serde_json::from_str(body.trim()).ok()?;
     let kind = v.get("type")?.as_str()?.to_string();
     kind.starts_with("ai.").then_some((kind, v))
+}
+
+/// Whether a whole dialogue line (put back together) is a `hello`.
+fn is_hello(line: &str) -> bool {
+    if line.len() > MAX_LINE {
+        return false;
+    }
+    let Some(body) = line.trim_start().strip_prefix(DIALOG.trim_end()) else {
+        return false;
+    };
+    serde_json::from_str::<Value>(body.trim())
+        .ok()
+        .is_some_and(|v| v.get("kind").and_then(Value::as_str) == Some("hello"))
 }
 
 fn request_id(line: &str) -> String {
@@ -668,6 +752,89 @@ mod tests {
         assert!(calls
             .iter()
             .any(|(t, a)| t == "b2_delete_files" && a["ids"] == json!(["1764-3f9a-r2-a.png"])));
+    }
+
+    fn hello() -> String {
+        // As B2 writes it: the kind first (serde, internally tagged).
+        format!(
+            "{DIALOG}{}",
+            r#"{"kind":"hello","lang":"fr","app":"NodusRetis 0.35.0","primitives":["text","choice","input","media","uri"],"code":"k7q2m9x4t1w8r5z3b6n0c2v4h8"}"#
+        )
+    }
+
+    #[test]
+    fn a_hello_gets_welcome_and_both_are_erased() {
+        let b2 = Arc::new(FakeB2::default());
+        let a = agent(b2.clone(), Clients::Listed(vec![FP.into()]));
+        assert!(a.event(&message(FP, "h1", &hello())).is_none());
+        let calls = b2.calls.lock().unwrap();
+        assert_eq!(calls[0].0, "b2_private");
+        assert_eq!(calls[0].1["to"], FP.to_lowercase());
+        assert_eq!(calls[0].1["text"], welcome());
+        assert_eq!(welcome(), r#"b2-dialog/1 {"kind":"welcome"}"#);
+        assert_eq!(calls[1].0, "b2_delete_messages");
+        assert_eq!(calls[1].1["ids"], json!(["h1", "out1"]));
+        assert_eq!(calls.len(), 2);
+    }
+
+    #[test]
+    fn a_hello_in_parts_gets_one_welcome_whatever_the_order_of_its_fields() {
+        let b2 = Arc::new(FakeB2::default());
+        let a = agent(b2.clone(), Clients::Any);
+        // The kind last: only the whole line says it is a `hello`.
+        let line = format!(
+            "{DIALOG}{}",
+            r#"{"lang":"fr","app":"NodusRetis 0.35.0","code":"k7q2m9x4t1w8r5z3b6n0c2v4h8","kind":"hello"}"#
+        );
+        let cut = 40;
+        let ps = [
+            format!("{DIALOG}#a1b2c3/1/2 {}", &line[DIALOG.len()..cut]),
+            format!("{DIALOG}#a1b2c3/2/2 {}", &line[cut..]),
+        ];
+        // In any order.
+        for (i, p) in ps.iter().enumerate().rev() {
+            assert!(a.event(&message(FP, &format!("p{i}"), p)).is_none());
+        }
+        let calls = b2.calls.lock().unwrap();
+        let welcomes = calls.iter().filter(|(t, _)| t == "b2_private").count();
+        assert_eq!(welcomes, 1);
+        let (tool, args) = calls.last().unwrap();
+        assert_eq!(tool, "b2_delete_messages");
+        assert_eq!(args["ids"].as_array().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn keep_messages_keeps_the_dialogue() {
+        let b2 = Arc::new(FakeB2::default());
+        let caps = agent(b2.clone(), Clients::Any);
+        let a = Agent::new(b2.clone(), caps.service.clone(), Clients::Any, true);
+        assert!(a.event(&message(FP, "h", &hello())).is_none());
+        let calls = b2.calls.lock().unwrap();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].0, "b2_private");
+    }
+
+    #[test]
+    fn a_hello_of_a_node_not_listed_is_only_erased() {
+        let b2 = Arc::new(FakeB2::default());
+        let a = agent(b2.clone(), Clients::Listed(vec![FP.into()]));
+        let other = "ff".repeat(32);
+        assert!(a.event(&message(&other, "h", &hello())).is_none());
+        let calls = b2.calls.lock().unwrap();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].0, "b2_delete_messages");
+        assert_eq!(calls[0].1["ids"], json!(["h"]));
+    }
+
+    #[test]
+    fn other_dialogue_lines_are_only_erased() {
+        let b2 = Arc::new(FakeB2::default());
+        let a = agent(b2.clone(), Clients::Any);
+        let answer = format!("{DIALOG}{}", json!({"kind": "answer", "ask": "remark"}));
+        assert!(a.event(&message(FP, "d", &answer)).is_none());
+        let calls = b2.calls.lock().unwrap();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].0, "b2_delete_messages");
     }
 
     #[test]
