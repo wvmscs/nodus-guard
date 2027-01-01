@@ -52,7 +52,15 @@ running all the time (transport T2, HTTP); `agent` is the same service behind a 
   `b2_events`, 60 s waits, 100 events at a time): private messages starting with `b2-ai/2` from the
   nodes listed with `--client` (or any node with `--any-client`; the others are
   ignored), and the files those nodes send (kept as names for 10 minutes, waited for
-  30 s by their request). Requests up to 64 KiB (numbered parts and pieces alike; a longer one is dropped),
+  30 s by their request). It also reads the dialogue lines (`b2-dialog/1`, whole or in
+  numbered parts, of any node): every `hello` gets `welcome`, also the `hello` of a node
+  not listed; every dialogue line and the `welcome` are erased at once (unless
+  `--keep-messages`). The app that accepted the invitation of the analysis node says
+  `hello` again and again (B2: `HELLO_AGAIN`) until it gets `welcome`, and it ignores a
+  refusal of an agent (B2 0.34: `b2_app_node::agent::keep`). Limit: `welcome` admits to the dialogue only. The admin of a node
+  not listed can choose the analysis node in the screening settings; its requests are
+  then ignored, the node waits until its `timeout_s` (120 s by default in B2 0.34: `b2_guard` `default_agent_timeout`) and the content
+  stays hidden ("not analysed"). Requests up to 64 KiB (numbered parts and pieces alike; a longer one is dropped),
   parts and file names kept 10 minutes at most (checked at each event and at least once
   a minute); at most
   `--max-parallel` at work, the others in the queue of `--queue` places (one per B2
@@ -84,7 +92,9 @@ request in the queue keeps its B2 node's fingerprint in memory while it waits
 request is answered, it erases the request's and the answer's messages from the B2 node
 (`b2_delete_messages`; `--keep-messages` keeps them, for trials); it erases too the
 `b2-ai/2` messages of a node not listed, of an unknown type, and the parts dropped after
-10 minutes. It deletes each received file from the B2 node's files folder once read
+10 minutes. It erases every dialogue line (`b2-dialog/1`, of any node) and the
+`welcome` it sends, and keeps the parts of an unfinished dialogue line in memory 10
+minutes at most. It deletes each received file from the B2 node's files folder once read
 (`b2_delete_files`, B2 0.33 or later).
 
 ## Metrics
@@ -100,7 +110,9 @@ for a 500, the reason of the model's failure. Never a content, a key or a client
 `agent`: the journal has one line at the start, one per request (operation, status,
 duration), and one for each of these cases, without content or fingerprint: a request
 of a node not listed, a message of unknown type, an answer not sent, messages not
-erased (with the cause given by `b2 mcp`). The standard error of `b2 mcp` goes to the
+erased (with the cause given by `b2 mcp`), a `welcome` sent (`dialogue hello, welcome
+sent`), a `welcome` not sent (`welcome not sent`, with the cause). A dialogue line that
+is not a `hello` is erased without a journal line. The standard error of `b2 mcp` goes to the
 same journal: it is the B2 node's own log, outside nodus-guard (see the NodusRetis
 documentation). No `/metrics` yet.
 
@@ -125,7 +137,8 @@ cascade step, load, memory, cloud calls and cost; never a content), see
 - `agent` runs until stopped, or until `b2 mcp` stops (an error: let systemd restart
   it). User services on Linux, with its B2 node and the update of b2:
   [`docs/AGENT-SERVICE.md`](../AGENT-SERVICE.md) (`deploy/agent/`). To check it works: from a listed node, set the analysis node in the screening
-  settings; the app shows its capabilities.
+  settings; the app shows its capabilities. When an app accepts the invitation of the
+  analysis node, the journal says `dialogue hello, welcome sent`.
 - `serve` runs until stopped (Ctrl-C, or `SIGTERM` from systemd). To check it works:
   `curl --unix-socket <path> -H "Authorization: Bearer $B2_AI_KEY" http://x/v2/capabilities`
   (or `curl http://<address>:<port>/v2/capabilities …`).
@@ -140,7 +153,8 @@ cascade step, load, memory, cloud calls and cost; never a content), see
   most every 60 s). Nothing goes to disk.
 - `agent` erases from the B2 node the private messages of each request and of its answer
   (`b2_delete_messages`), also the messages of nodes that are not listed and of expired
-  requests. `--keep-messages` turns this off, for a test only.
+  requests, and every dialogue line (`b2-dialog/1`) with the `welcome` it sends, for all
+  nodes. `--keep-messages` turns this off, for a test only.
 - `agent` deletes from the B2 node's files folder each file a listed node sent (up to
   1 MiB) as soon as it has read it (`b2_delete_files`). `--keep-messages` turns this off
   too. A file that no request names, or a file of a node not listed, is not deleted. A B2 node older than 0.33 has no `b2_delete_files`: the files stay, and
@@ -166,8 +180,11 @@ cascade step, load, memory, cloud calls and cost; never a content), see
   read: a request waiting in the queue holds its file too, so up to 16 files at once
   (a file received in a private B2 conversation is 1 MiB at most: NodusRetis
   `docs/mcp/interface.md` §8.5; so about 64 MiB at most, computed). Network: B2 messages of 255 bytes at most,
-  about 1 per 200 bytes of request or answer, and the file through B2. Processor: one
-  call of `b2_events` per minute when idle.
+  about 1 per 200 bytes of request or answer, and the file through B2. Dialogue: one
+  `welcome` (one B2 message of 31 bytes) and one `b2_delete_messages` call per `hello`,
+  usually once per app that accepts the invitation, listed or not. An app whose
+  `welcome` was not sent says `hello` again at each `HELLO_AGAIN` of B2 (60 s in B2
+  0.34) until one is sent. Processor: one call of `b2_events` per minute when idle.
 - Keep `--model-timeout-s` under the node's `timeout_s`; a timeout means "not analysed".
 - Keep `--queue-wait-s` under the node's wait minus the duration of one request (for
   example 20 s with images of about 6 s and a node that waits 30 s); else a request
