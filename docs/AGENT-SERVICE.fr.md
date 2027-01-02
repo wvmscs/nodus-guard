@@ -73,6 +73,7 @@ dans chaque compte.
 | Pour | Commande |
 | --- | --- |
 | Installer un nouveau b2 | le mettre à `B2_SOURCE`, puis `systemctl --user start b2-update` |
+| Utiliser un nouveau b2 quand `B2_INSTALLED` est un lien | `systemctl --user try-restart nodusretis nodus-guard-b2` et les autres services de `B2_RESTART` |
 | Voir l'état | `systemctl --user status b2-update nodus-guard-b2 nodus-guard-agent` |
 | Lire le journal | `journalctl --user -u b2-update -u nodus-guard-b2 -u nodus-guard-agent -f` |
 | Installer un nouveau nodus-guard | `cd ~/nodus-guard && git pull && cargo install --locked --path crates/nodus-guard`, puis `systemctl --user restart nodus-guard-agent` |
@@ -90,6 +91,11 @@ redémarrage.
   n'est pas le nouveau b2 après elle, il ne redémarre rien et le journal donne la raison
   (lignes `b2-update:`).
 - La mise à jour compare les deux fichiers octet par octet (`cmp`).
+- Si `B2_INSTALLED` est un lien, par exemple vers un b2 que plusieurs comptes partagent,
+  `b2-update` le garde : il n'installe rien et ne redémarre rien. Ne lancez alors pas
+  `b2 service install` à la main : cette commande met une copie à la place du lien. Après
+  un changement du b2 partagé, redémarrez les services qui l'utilisent. Un lien qui ne mène
+  à aucun programme est une erreur.
 - S'il n'y a pas encore de service `nodusretis`, `b2 service install` en écrit un pour le
   dossier par défaut de b2 (et le démarre si un nœud s'y trouve) : c'est ainsi que b2
   s'installe.
