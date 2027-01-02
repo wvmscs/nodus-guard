@@ -6,7 +6,9 @@
 # from the installed b2 (B2_INSTALLED), it runs `b2 service install` (the account's
 # `nodusretis` service keeps its data folder and runs the new b2), then restarts the
 # user services listed in B2_RESTART, so that each one runs the new b2. Changes nothing
-# when B2_SOURCE is empty or when both files are the same.
+# when B2_SOURCE is empty, when both files are the same, or when B2_INSTALLED is a link:
+# `b2 service install` would put a copy in place of the link, and the account would leave
+# the b2 that it shares (NodusRetis crates/b2-cli/src/service.rs, `copy_binary`).
 set -eu
 
 installed="${B2_INSTALLED:?set B2_INSTALLED, where b2 service install puts b2}"
@@ -14,6 +16,14 @@ unit="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/nodusretis.service"
 
 if [ -z "${B2_SOURCE:-}" ]; then
     echo "b2-update: B2_SOURCE is empty: no update"
+    exit 0
+fi
+if [ -L "$installed" ]; then
+    if [ ! -x "$installed" ]; then
+        echo "b2-update: $installed is a link to $(readlink "$installed"), which is not a program" >&2
+        exit 1
+    fi
+    echo "b2-update: $installed is a link to $(readlink "$installed"): no install, the link is kept"
     exit 0
 fi
 if [ ! -x "$B2_SOURCE" ]; then

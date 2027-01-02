@@ -73,6 +73,7 @@ account.
 | To | Command |
 | --- | --- |
 | Install a new b2 | put it at `B2_SOURCE`, then `systemctl --user start b2-update` |
+| Use a new b2 when `B2_INSTALLED` is a link | `systemctl --user try-restart nodusretis nodus-guard-b2` and the other services of `B2_RESTART` |
 | See the state | `systemctl --user status b2-update nodus-guard-b2 nodus-guard-agent` |
 | Read the journal | `journalctl --user -u b2-update -u nodus-guard-b2 -u nodus-guard-agent -f` |
 | Install a new nodus-guard | `cd ~/nodus-guard && git pull && cargo install --locked --path crates/nodus-guard`, then `systemctl --user restart nodus-guard-agent` |
@@ -89,6 +90,11 @@ restart.
   waiting for them. When the install fails, or `B2_INSTALLED` is not the new b2 after it,
   it restarts nothing and the journal gives the reason (lines `b2-update:`).
 - The update compares the two files byte by byte (`cmp`).
+- When `B2_INSTALLED` is a link, for example to a b2 that several accounts share,
+  `b2-update` keeps it: it installs nothing and restarts nothing. Do not run
+  `b2 service install` by hand then: it puts a copy in place of the link. After a change
+  of the shared b2, restart the services that use it. A link that leads to no program is
+  an error.
 - With no `nodusretis` service yet, `b2 service install` writes one for b2's default data
   folder (and starts it when a node is there): that is how b2 installs itself.
 - `nodus-guard agent` stops when `b2 mcp` stops. systemd starts it again after 30 s.
